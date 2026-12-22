@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import PublicNavbar from "../../components/common/PublicNavbar";
 import { verifyCertificateByCode } from "../../api/certificateApi";
+import { APP_CONFIG } from "../../config/brand";
 import usePageTitle from "../../utils/usePageTitle";
 
 const VerifyCertificate = () => {
-  usePageTitle("Verify Certificate | LearnMax");
+  usePageTitle(`Verify Certificate | ${APP_CONFIG.name}`);
   const { code: routeCode } = useParams();
   const navigate = useNavigate();
 
@@ -50,7 +52,9 @@ const VerifyCertificate = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#f8f7fb] px-4 py-12">
+    <div className="min-h-screen bg-[#f8f7fb]">
+      <PublicNavbar />
+      <div className="px-4 py-12">
       <div className="mx-auto max-w-2xl space-y-6">
         <section className="rounded-[28px] border border-[#ece8f7] bg-white p-8 text-center shadow-sm">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#f4f0ff]">
@@ -165,12 +169,13 @@ const VerifyCertificate = () => {
 
         <div className="text-center">
           <Link
-            to="/login"
+            to="/"
             className="text-sm font-semibold text-[#6d28d9] hover:underline"
           >
-            Back to LearnMax
+            Back to {APP_CONFIG.name}
           </Link>
         </div>
+      </div>
       </div>
     </div>
   );

@@ -5,6 +5,7 @@ const rateLimit = require("express-rate-limit");
 const path = require("path");
 
 const healthRoutes = require("./routes/health.routes");
+const publicRoutes = require("./routes/public.routes");
 const authRoutes = require("./routes/auth.routes");
 const userRoutes = require("./routes/user.routes");
 const courseRoutes = require("./routes/course.routes");
@@ -127,6 +128,7 @@ const createApp = () => {
   );
 
   app.use("/api/health", healthRoutes);
+  app.use("/api/public", publicRoutes);
   app.use("/api/auth", authRoutes);
   app.use("/api/users", userRoutes);
   app.use("/api/courses", courseRoutes);

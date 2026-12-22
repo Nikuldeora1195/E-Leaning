@@ -1,12 +1,31 @@
-import { useContext, useEffect, useState } from "react";
+import { useCallback, useContext, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { AuthContext } from "../../context/AuthContext";
 import usePageTitle from "../../utils/usePageTitle";
-import * as teacherCourseApi from "../../api/teacherCourseApi";
+import { getMyCourses, getTeacherAnalytics } from "../../api/courseApi";
+import { getErrorMessage } from "../../api/axiosInstance";
 import TeacherLayout from "../../components/app/TeacherLayout";
+import PageHeader from "../../components/ui/PageHeader";
+import StatCard from "../../components/ui/StatCard";
+import Badge from "../../components/ui/Badge";
+import {
+  EmptyState,
+  ErrorBanner,
+  LoadingSpinner,
+} from "../../components/ui/StateBlocks";
+import {
+  BookIcon,
+  ChartBarIcon,
+  CheckCircleIcon,
+  MegaphoneIcon,
+  PlusIcon,
+  StarIcon,
+  UsersIcon,
+} from "../../components/ui/Icons";
+import { APP_CONFIG } from "../../config/brand";
 
 const TeacherDashboard = () => {
-  usePageTitle("Teacher Dashboard | LearnMax");
+  usePageTitle(`Instructor Dashboard | ${APP_CONFIG.name}`);
 
   const { user } = useContext(AuthContext);
   const [stats, setStats] = useState({
@@ -21,237 +40,264 @@ const TeacherDashboard = () => {
   const [recentCourses, setRecentCourses] = useState([]);
   const [topCourses, setTopCourses] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
-  useEffect(() => {
-    const loadDashboardData = async () => {
-      try {
-        const [analyticsRes, coursesRes] = await Promise.all([
-          teacherCourseApi.getTeacherAnalytics(),
-          teacherCourseApi.getMyCourses(),
-        ]);
+  const loadDashboardData = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError("");
+      const [analyticsRes, coursesRes] = await Promise.all([
+        getTeacherAnalytics(),
+        getMyCourses(),
+      ]);
 
-        setStats(analyticsRes.data);
-        setTopCourses(analyticsRes.data.topCourses || []);
-        setRecentCourses(coursesRes.data.slice(0, 4));
-      } catch (error) {
-        console.error("Failed to load dashboard data:", error);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    loadDashboardData();
+      setStats(analyticsRes.data);
+      setTopCourses(analyticsRes.data.topCourses || []);
+      setRecentCourses((coursesRes.data || []).slice(0, 4));
+    } catch (err) {
+      setError(getErrorMessage(err, "Failed to load instructor dashboard."));
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-[#f8f7fb] flex items-center justify-center">
-        <div className="h-12 w-12 animate-spin rounded-full border-4 border-[#e7e0fb] border-t-[#6d28d9]"></div>
-      </div>
-    );
-  }
-
-  const quickActions = [
-    {
-      title: "Create Course",
-      description: "Start a new course and add content later.",
-      to: "/teacher/courses/create",
-    },
-    {
-      title: "Manage Courses",
-      description: "Edit, publish, or update your existing courses.",
-      to: "/teacher/courses",
-    },
-    {
-      title: "Students",
-      description: "View student progress across your courses.",
-      to: "/teacher/students",
-    },
-    {
-      title: "Profile Settings",
-      description: "Update your account details and password.",
-      to: "/profile",
-    },
-  ];
+  useEffect(() => {
+    loadDashboardData();
+  }, [loadDashboardData]);
 
   return (
     <TeacherLayout title="">
-      <div className="space-y-8">
-        <section className="rounded-[28px] border border-[#ece8f7] bg-white px-6 py-8 shadow-sm sm:px-8">
-          <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
-            <div className="max-w-2xl space-y-3">
-              <span className="inline-flex rounded-full bg-[#f4f0ff] px-4 py-1 text-sm font-medium text-[#6d28d9]">
-                Teacher Dashboard
-              </span>
-              <h1 className="text-3xl font-semibold text-[#1f1637] sm:text-4xl">
-                Welcome back, {user?.name || "Teacher"}
-              </h1>
-              <p className="text-base text-[#6b6680]">
-                Track how your courses are performing, review student progress,
-                and keep teaching data in one place.
-              </p>
-            </div>
+      <div className="space-y-6">
+        <PageHeader
+          badge="Instructor Workspace"
+          title={`Welcome back, ${user?.name || "Instructor"}`}
+          subtitle="Monitor course performance, manage lessons and quizzes, and keep learners updated."
+          actions={
+            <>
+              <Link
+                to="/teacher/announcements/create"
+                className="lmx-btn-secondary"
+              >
+                <MegaphoneIcon className="h-4 w-4" />
+                Post Update
+              </Link>
+              <Link to="/teacher/courses/create" className="lmx-btn-primary">
+                <PlusIcon className="h-4 w-4" />
+                Create Course
+              </Link>
+            </>
+          }
+        />
 
-            <div className="rounded-3xl bg-[#faf8ff] p-5 lg:min-w-70">
-              <p className="text-sm text-[#7a7392]">Teaching Summary</p>
-              <p className="mt-2 text-2xl font-semibold text-[#1f1637]">
-                {stats.totalStudents} enrollments
-              </p>
-              <p className="mt-2 text-sm text-[#6b6680]">
-                {stats.averageProgress}% average progress and {stats.averageRating} / 5 average rating.
-              </p>
-            </div>
-          </div>
-        </section>
+        <ErrorBanner message={error} onRetry={loadDashboardData} />
 
-        <section className="grid grid-cols-1 gap-4 md:grid-cols-4">
-          <div className="rounded-3xl border border-[#ece8f7] bg-white p-6 shadow-sm">
-            <p className="text-sm font-medium text-[#7a7392]">Total Courses</p>
-            <p className="mt-3 text-4xl font-semibold text-[#1f1637]">
-              {stats.totalCourses}
-            </p>
-          </div>
-          <div className="rounded-3xl border border-[#ece8f7] bg-white p-6 shadow-sm">
-            <p className="text-sm font-medium text-[#7a7392]">Published</p>
-            <p className="mt-3 text-4xl font-semibold text-[#1f1637]">
-              {stats.publishedCourses}
-            </p>
-          </div>
-          <div className="rounded-3xl border border-[#ece8f7] bg-white p-6 shadow-sm">
-            <p className="text-sm font-medium text-[#7a7392]">Completion</p>
-            <p className="mt-3 text-4xl font-semibold text-[#1f1637]">
-              {stats.completedEnrollments}
-            </p>
-          </div>
-          <div className="rounded-3xl border border-[#ece8f7] bg-white p-6 shadow-sm">
-            <p className="text-sm font-medium text-[#7a7392]">Avg Rating</p>
-            <p className="mt-3 text-4xl font-semibold text-[#1f1637]">
-              {stats.averageRating}
-            </p>
-          </div>
-        </section>
+        {loading ? (
+          <LoadingSpinner />
+        ) : (
+          <>
+            <section className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+              <StatCard
+                label="Total Courses"
+                value={stats.totalCourses}
+                note={`${stats.publishedCourses} published • ${stats.draftCourses} drafts`}
+                icon={<BookIcon className="h-4 w-4" />}
+              />
+              <StatCard
+                label="Enrollments"
+                value={stats.totalStudents}
+                note={`${stats.averageProgress}% average progress`}
+                icon={<UsersIcon className="h-4 w-4" />}
+              />
+              <StatCard
+                label="Completions"
+                value={stats.completedEnrollments}
+                note="Students finished"
+                icon={<CheckCircleIcon className="h-4 w-4" />}
+              />
+              <StatCard
+                label="Avg Rating"
+                value={stats.averageRating > 0 ? `${stats.averageRating} / 5` : "—"}
+                note="From verified completions"
+                icon={<StarIcon className="h-4 w-4" />}
+              />
+            </section>
 
-        <section className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
-          <div className="space-y-6">
-            <div className="rounded-[28px] border border-[#ece8f7] bg-white p-6 shadow-sm">
-              <div className="mb-6 flex items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-2xl font-semibold text-[#1f1637]">
-                    Recent Courses
-                  </h2>
-                  <p className="mt-1 text-sm text-[#6b6680]">
-                    Your latest created or updated courses.
-                  </p>
+            <section className="grid gap-6 lg:grid-cols-[1.3fr_0.9fr]">
+              <div className="space-y-6">
+                <div className="lmx-card p-6">
+                  <div className="mb-5 flex items-center justify-between gap-3">
+                    <div>
+                      <h2 className="text-xl font-semibold text-[#1b1433]">
+                        Recent Courses
+                      </h2>
+                      <p className="mt-0.5 text-sm text-[#6e6785]">
+                        Quick access to your latest courses.
+                      </p>
+                    </div>
+                    <Link
+                      to="/teacher/courses"
+                      className="text-sm font-semibold text-[#6d28d9] hover:underline"
+                    >
+                      Manage all
+                    </Link>
+                  </div>
+
+                  {recentCourses.length === 0 ? (
+                    <EmptyState
+                      title="No courses yet"
+                      description="Create your first course to start adding sections, lessons, and quizzes."
+                      action={
+                        <Link
+                          to="/teacher/courses/create"
+                          className="lmx-btn-primary"
+                        >
+                          Create Course
+                        </Link>
+                      }
+                    />
+                  ) : (
+                    <div className="space-y-3">
+                      {recentCourses.map((course) => (
+                        <div
+                          key={course._id}
+                          className="flex flex-col gap-3 rounded-2xl border border-[#e9e4f5] bg-[#faf8ff] p-4 sm:flex-row sm:items-center sm:justify-between"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h3 className="truncate text-base font-semibold text-[#1b1433]">
+                                {course.title}
+                              </h3>
+                              <Badge
+                                tone={course.isPublished ? "success" : "primary"}
+                              >
+                                {course.isPublished ? "Published" : "Draft"}
+                              </Badge>
+                            </div>
+                            <p className="mt-1 line-clamp-1 text-xs text-[#6e6785]">
+                              {course.description}
+                            </p>
+                          </div>
+
+                          <div className="flex shrink-0 flex-wrap gap-2">
+                            <Link
+                              to={`/courses/${course._id}/content`}
+                              className="lmx-btn-secondary px-3.5 py-2 text-xs"
+                            >
+                              Content
+                            </Link>
+                            <Link
+                              to={`/teacher/courses/${course._id}/edit`}
+                              className="lmx-btn-secondary px-3.5 py-2 text-xs"
+                            >
+                              Edit
+                            </Link>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
-                <Link
-                  to="/teacher/courses"
-                  className="rounded-full border border-[#d9cff6] px-4 py-2 text-sm font-medium text-[#6d28d9] transition hover:bg-[#f7f3ff]"
-                >
-                  View All
-                </Link>
+
+                <div className="lmx-card p-6">
+                  <div className="mb-4 flex items-center justify-between gap-2">
+                    <h2 className="text-xl font-semibold text-[#1b1433]">
+                      Top Course Performance
+                    </h2>
+                    <ChartBarIcon className="h-5 w-5 text-[#6d28d9]" />
+                  </div>
+
+                  {topCourses.length === 0 ? (
+                    <p className="text-sm text-[#6e6785]">
+                      Analytics will appear once students enroll in your
+                      courses.
+                    </p>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full min-w-[480px] text-left text-sm">
+                        <thead className="border-b border-[#e9e4f5] text-xs font-semibold uppercase tracking-wide text-[#6e6785]">
+                          <tr>
+                            <th className="py-3 pr-4">Course</th>
+                            <th className="py-3 pr-4">Enrollments</th>
+                            <th className="py-3 pr-4">Avg Progress</th>
+                            <th className="py-3">Rating</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#f2eefb]">
+                          {topCourses.map((course) => (
+                            <tr key={course._id}>
+                              <td className="py-3 pr-4 font-medium text-[#1b1433]">
+                                <Link
+                                  to={`/courses/${course._id}`}
+                                  className="hover:text-[#6d28d9]"
+                                >
+                                  {course.title}
+                                </Link>
+                              </td>
+                              <td className="py-3 pr-4 text-[#4a4263]">
+                                {course.enrollments}
+                              </td>
+                              <td className="py-3 pr-4 text-[#4a4263]">
+                                {course.averageProgress}%
+                              </td>
+                              <td className="py-3 text-[#4a4263]">
+                                {course.averageRating > 0
+                                  ? `${course.averageRating} / 5`
+                                  : "—"}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
               </div>
 
-              {recentCourses.length === 0 ? (
-                <div className="rounded-3xl border border-dashed border-[#ddd6f3] bg-[#fcfbff] px-6 py-12 text-center">
-                  <h3 className="text-xl font-semibold text-[#1f1637]">
-                    No courses yet
-                  </h3>
-                  <p className="mt-2 text-sm text-[#6b6680]">
-                    Create your first course to get started.
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  {recentCourses.map((course) => (
-                    <div
-                      key={course._id}
-                      className="rounded-3xl border border-[#ece8f7] bg-[#fcfbff] p-5"
+              <div className="lmx-card p-6">
+                <h2 className="text-xl font-semibold text-[#1b1433]">
+                  Quick Actions
+                </h2>
+                <div className="mt-4 space-y-3">
+                  {[
+                    {
+                      title: "Create Course",
+                      desc: "Start a new course draft and structure modules.",
+                      to: "/teacher/courses/create",
+                    },
+                    {
+                      title: "Manage Courses",
+                      desc: "Edit details, reorder lessons, publish or archive.",
+                      to: "/teacher/courses",
+                    },
+                    {
+                      title: "View Students",
+                      desc: "Search and track learner progress across courses.",
+                      to: "/teacher/students",
+                    },
+                    {
+                      title: "Post Announcement",
+                      desc: "Share updates with enrolled students or everyone.",
+                      to: "/teacher/announcements/create",
+                    },
+                  ].map((action) => (
+                    <Link
+                      key={action.to}
+                      to={action.to}
+                      className="block rounded-2xl border border-[#e9e4f5] px-4 py-3.5 transition hover:border-[#d5cce9] hover:bg-[#faf8ff]"
                     >
-                      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                        <div className="space-y-2">
-                          <h3 className="text-lg font-semibold text-[#1f1637]">
-                            {course.title}
-                          </h3>
-                          <p className="text-sm leading-6 text-[#6b6680]">
-                            {course.description}
-                          </p>
-                        </div>
-
-                        <span
-                          className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${
-                            course.isPublished
-                              ? "bg-[#e8fbef] text-[#18794e]"
-                              : "bg-[#f4f0ff] text-[#6d28d9]"
-                          }`}
-                        >
-                          {course.isPublished ? "Published" : "Draft"}
-                        </span>
-                      </div>
-                    </div>
+                      <p className="text-sm font-semibold text-[#1b1433]">
+                        {action.title}
+                      </p>
+                      <p className="mt-0.5 text-xs text-[#6e6785]">
+                        {action.desc}
+                      </p>
+                    </Link>
                   ))}
                 </div>
-              )}
-            </div>
-
-            <div className="rounded-[28px] border border-[#ece8f7] bg-white p-6 shadow-sm">
-              <div className="space-y-2">
-                <h2 className="text-2xl font-semibold text-[#1f1637]">
-                  Top Course Performance
-                </h2>
-                <p className="text-sm text-[#6b6680]">
-                  A quick look at which courses are attracting learners and keeping them active.
-                </p>
               </div>
-
-              <div className="mt-5 space-y-3">
-                {topCourses.length === 0 ? (
-                  <div className="rounded-3xl bg-[#faf8ff] p-5 text-sm text-[#6b6680]">
-                    Analytics will appear here once students start enrolling and leaving reviews.
-                  </div>
-                ) : (
-                  topCourses.map((course) => (
-                    <div
-                      key={course._id}
-                      className="rounded-3xl border border-[#ece8f7] bg-[#fcfbff] p-5"
-                    >
-                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                        <div>
-                          <p className="font-semibold text-[#1f1637]">{course.title}</p>
-                          <p className="mt-1 text-sm text-[#6b6680]">
-                            {course.enrollments} enrollments • {course.averageProgress}% average progress
-                          </p>
-                        </div>
-                        <span className="rounded-full bg-[#f4f0ff] px-3 py-1 text-sm font-semibold text-[#6d28d9]">
-                          {course.averageRating || 0} / 5
-                        </span>
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-          </div>
-
-          <div className="rounded-[28px] border border-[#ece8f7] bg-white p-6 shadow-sm">
-            <h2 className="text-2xl font-semibold text-[#1f1637]">
-              Quick Actions
-            </h2>
-            <div className="mt-5 space-y-3">
-              {quickActions.map((action) => (
-                <Link
-                  key={action.to}
-                  to={action.to}
-                  className="block rounded-[22px] border border-[#ece8f7] px-5 py-4 transition hover:border-[#cdbcf7] hover:bg-[#fcfbff]"
-                >
-                  <p className="font-semibold text-[#1f1637]">{action.title}</p>
-                  <p className="mt-1 text-sm text-[#6b6680]">
-                    {action.description}
-                  </p>
-                </Link>
-              ))}
-            </div>
-          </div>
-        </section>
+            </section>
+          </>
+        )}
       </div>
     </TeacherLayout>
   );

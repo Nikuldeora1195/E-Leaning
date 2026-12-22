@@ -1,16 +1,45 @@
 @import "tailwindcss";
 
+:root {
+  --lmx-bg: #f8f7fb;
+  --lmx-surface: #ffffff;
+  --lmx-surface-muted: #faf8ff;
+  --lmx-surface-subtle: #f4f1fa;
+  --lmx-border: #e9e4f5;
+  --lmx-border-strong: #d5cce9;
+  --lmx-text: #1b1433;
+  --lmx-text-secondary: #4a4263;
+  --lmx-text-muted: #6e6785;
+  --lmx-primary: #6d28d9;
+  --lmx-primary-hover: #5b21b6;
+  --lmx-primary-soft: #f3effe;
+  --lmx-success: #157a49;
+  --lmx-success-soft: #eaf9f0;
+  --lmx-warning: #a14b07;
+  --lmx-warning-soft: #fff5e8;
+  --lmx-danger: #b42318;
+  --lmx-danger-soft: #fef2f2;
+  --lmx-radius-card: 24px;
+  --lmx-radius-control: 14px;
+}
+
 @layer base {
   * {
     box-sizing: border-box;
   }
 
+  html {
+    scroll-behavior: smooth;
+  }
+
   body {
     margin: 0;
-    background-color: #f8f7fb;
-    color: #1f1637;
+    overflow-x: hidden;
+    background-color: var(--lmx-bg);
+    color: var(--lmx-text);
     font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
-      sans-serif;
+      Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
   }
 
   a {
@@ -25,49 +54,109 @@
     font: inherit;
   }
 
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid var(--lmx-primary);
+    outline-offset: 2px;
+  }
+
   h1,
   h2,
   h3,
   h4 {
-    color: #1f1637;
+    color: var(--lmx-text);
     letter-spacing: -0.02em;
   }
 
   p {
-    color: #6b6680;
+    color: var(--lmx-text-muted);
     line-height: 1.6;
   }
 }
 
 @layer components {
-  .input {
-    @apply w-full rounded-2xl border px-4 py-3 text-sm outline-none transition;
-    border-color: #ddd6f3;
-    background-color: #ffffff;
-    color: #1f1637;
+  .lmx-card {
+    border-radius: var(--lmx-radius-card);
+    border: 1px solid var(--lmx-border);
+    background-color: var(--lmx-surface);
+    box-shadow: 0 1px 2px rgba(27, 20, 51, 0.04);
   }
 
-  .input:focus {
-    border-color: #6d28d9;
+  .lmx-input {
+    width: 100%;
+    border-radius: var(--lmx-radius-control);
+    border: 1px solid var(--lmx-border-strong);
+    background-color: var(--lmx-surface);
+    color: var(--lmx-text);
+    padding: 0.75rem 1rem;
+    font-size: 0.875rem;
+    outline: none;
+    transition: border-color 150ms ease, box-shadow 150ms ease;
+  }
+
+  .lmx-input:focus {
+    border-color: var(--lmx-primary);
     box-shadow: 0 0 0 3px rgba(109, 40, 217, 0.12);
   }
 
-  .label {
-    @apply mb-2 block text-sm font-medium;
-    color: #4f4864;
+  .lmx-label {
+    display: block;
+    margin-bottom: 0.5rem;
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--lmx-text-secondary);
   }
 
-  .btn-primary {
-    @apply inline-flex items-center justify-center rounded-full px-5 py-3 text-sm font-semibold text-white transition;
-    background-color: #6d28d9;
+  .lmx-btn-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border-radius: 9999px;
+    background-color: var(--lmx-primary);
+    color: #ffffff;
+    padding: 0.6875rem 1.25rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    transition: background-color 150ms ease, opacity 150ms ease;
   }
 
-  .btn-primary:hover {
-    background-color: #5b21b6;
+  .lmx-btn-primary:hover:not(:disabled) {
+    background-color: var(--lmx-primary-hover);
   }
 
-  .card {
-    @apply rounded-[28px] border bg-white p-6 shadow-sm;
-    border-color: #ece8f7;
+  .lmx-btn-primary:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+  }
+
+  .lmx-btn-secondary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border-radius: 9999px;
+    border: 1px solid var(--lmx-border-strong);
+    background-color: var(--lmx-surface);
+    color: var(--lmx-text-secondary);
+    padding: 0.6875rem 1.25rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    transition: background-color 150ms ease, border-color 150ms ease;
+  }
+
+  .lmx-btn-secondary:hover:not(:disabled) {
+    background-color: var(--lmx-primary-soft);
+    border-color: var(--lmx-primary);
+    color: var(--lmx-primary);
+  }
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
   }
 }

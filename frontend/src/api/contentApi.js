@@ -31,6 +31,12 @@ export const uploadMedia = (file) => {
   });
 };
 
+export const reorderSections = (courseId, sectionIds) =>
+  axios.patch("/content/sections/reorder", { courseId, sectionIds });
+
+export const reorderLessons = (sectionId, lessonIds) =>
+  axios.patch("/content/lessons/reorder", { sectionId, lessonIds });
+
 // Get course content
 export const getCourseContent = (courseId) =>
   axios.get(`/content/course/${courseId}`);

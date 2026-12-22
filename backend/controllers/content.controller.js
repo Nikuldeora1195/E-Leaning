@@ -52,9 +52,16 @@ const createSection = async (req, res) => {
       });
     }
 
+    const lastSection = await Section.findOne({ course: courseId })
+      .sort({ order: -1, createdAt: -1 })
+      .select("order")
+      .lean();
+    const nextOrder = lastSection ? (lastSection.order ?? 0) + 1 : 0;
+
     const section = await Section.create({
       title: trimmedTitle,
       course: courseId,
+      order: nextOrder,
     });
 
     res.status(201).json(section);
@@ -92,12 +99,19 @@ const createLesson = async (req, res) => {
       });
     }
 
+    const lastLesson = await Lesson.findOne({ section: sectionId })
+      .sort({ order: -1, createdAt: -1 })
+      .select("order")
+      .lean();
+    const nextOrder = lastLesson ? (lastLesson.order ?? 0) + 1 : 0;
+
     const lesson = await Lesson.create({
       title: trimmedTitle,
       content: trimmedContent,
       imageUrl: typeof imageUrl === "string" ? imageUrl.trim() : "",
       videoUrl: typeof videoUrl === "string" ? videoUrl.trim() : "",
       section: sectionId,
+      order: nextOrder,
     });
 
     await recalculateCourseEnrollments(section.course._id);
@@ -157,14 +171,16 @@ const getCourseContent = async (req, res) => {
     }
 
     const sections = await Section.find({ course: courseId })
-      .sort({ order: 1 })
+      .sort({ order: 1, createdAt: 1 })
       .lean();
 
     const sectionIds = sections.map((s) => s._id);
 
     const lessons = await Lesson.find({
       section: { $in: sectionIds },
-    }).sort({ order: 1 });
+    })
+      .sort({ order: 1, createdAt: 1 })
+      .lean();
 
     const structured = sections.map((section) => ({
       ...section,
@@ -395,6 +411,96 @@ const uploadMedia = async (req, res) => {
   }
 };
 
+const reorderSections = async (req, res) => {
+  try {
+    const { courseId, sectionIds } = req.body || {};
+
+    if (!isValidObjectId(courseId) || !Array.isArray(sectionIds) || sectionIds.length === 0) {
+      return res.status(400).json({ message: "Valid courseId and sectionIds array are required" });
+    }
+
+    if (sectionIds.some((id) => !isValidObjectId(id))) {
+      return res.status(400).json({ message: "Invalid section ID in order list" });
+    }
+
+    const course = await Course.findOne({ _id: courseId, isDeleted: { $ne: true } })
+      .select("createdBy")
+      .lean();
+    if (!course) {
+      return res.status(404).json({ message: "Course not found" });
+    }
+
+    if (course.createdBy.toString() !== req.user.id) {
+      return res.status(403).json({ message: "Not allowed to modify this course" });
+    }
+
+    const existing = await Section.find({ course: courseId }).select("_id").lean();
+    const existingSet = new Set(existing.map((s) => s._id.toString()));
+    const uniqueIds = new Set(sectionIds.map(String));
+
+    if (uniqueIds.size !== existingSet.size || [...uniqueIds].some((id) => !existingSet.has(id))) {
+      return res.status(400).json({ message: "Order list must match all sections in this course" });
+    }
+
+    await Section.bulkWrite(
+      sectionIds.map((id, index) => ({
+        updateOne: {
+          filter: { _id: id, course: courseId },
+          update: { $set: { order: index } },
+        },
+      }))
+    );
+
+    res.json({ message: "Sections reordered successfully" });
+  } catch {
+    res.status(500).json({ message: "Failed to reorder sections" });
+  }
+};
+
+const reorderLessons = async (req, res) => {
+  try {
+    const { sectionId, lessonIds } = req.body || {};
+
+    if (!isValidObjectId(sectionId) || !Array.isArray(lessonIds) || lessonIds.length === 0) {
+      return res.status(400).json({ message: "Valid sectionId and lessonIds array are required" });
+    }
+
+    if (lessonIds.some((id) => !isValidObjectId(id))) {
+      return res.status(400).json({ message: "Invalid lesson ID in order list" });
+    }
+
+    const section = await Section.findById(sectionId).populate("course", "createdBy isDeleted");
+    if (!section || !section.course || section.course.isDeleted) {
+      return res.status(404).json({ message: "Section or parent course not found" });
+    }
+
+    if (section.course.createdBy.toString() !== req.user.id) {
+      return res.status(403).json({ message: "Not allowed to modify this course" });
+    }
+
+    const existing = await Lesson.find({ section: sectionId }).select("_id").lean();
+    const existingSet = new Set(existing.map((l) => l._id.toString()));
+    const uniqueIds = new Set(lessonIds.map(String));
+
+    if (uniqueIds.size !== existingSet.size || [...uniqueIds].some((id) => !existingSet.has(id))) {
+      return res.status(400).json({ message: "Order list must match all lessons in this section" });
+    }
+
+    await Lesson.bulkWrite(
+      lessonIds.map((id, index) => ({
+        updateOne: {
+          filter: { _id: id, section: sectionId },
+          update: { $set: { order: index } },
+        },
+      }))
+    );
+
+    res.json({ message: "Lessons reordered successfully" });
+  } catch {
+    res.status(500).json({ message: "Failed to reorder lessons" });
+  }
+};
+
 module.exports = {
   createSection,
   createLesson,
@@ -403,5 +509,7 @@ module.exports = {
   deleteSection,
   updateLesson,
   deleteLesson,
+  reorderSections,
+  reorderLessons,
   uploadMedia,
 };

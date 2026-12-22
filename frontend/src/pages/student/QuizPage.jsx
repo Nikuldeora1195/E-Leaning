@@ -170,21 +170,40 @@ const QuizPage = () => {
               {questionIndex + 1}. {question.question}
             </h2>
 
-            <div className="mt-5 space-y-3">
-              {question.options.map((option, optionIndex) => (
+          <div
+            role="radiogroup"
+            aria-label={`Options for question ${questionIndex + 1}`}
+            className="mt-5 space-y-3"
+          >
+            {question.options.map((option, optionIndex) => {
+              const selected = answers[questionIndex] === optionIndex;
+              return (
                 <button
                   key={optionIndex}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
                   onClick={() => handleAnswer(questionIndex, optionIndex)}
-                  className={`block w-full rounded-2xl border px-4 py-3 text-left text-sm font-medium transition ${
-                    answers[questionIndex] === optionIndex
-                      ? "border-[#6d28d9] bg-[#f4f0ff] text-[#1f1637]"
-                      : "border-[#ece8f7] bg-white text-[#4f4864] hover:bg-[#faf8ff]"
+                  className={`flex w-full items-center gap-3 rounded-2xl border px-4 py-3 text-left text-sm font-medium transition ${
+                    selected
+                      ? "border-[#6d28d9] bg-[#f3effe] text-[#1b1433]"
+                      : "border-[#e9e4f5] bg-white text-[#4a4263] hover:bg-[#faf8ff]"
                   }`}
                 >
-                  {option}
+                  <span
+                    className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-xs ${
+                      selected
+                        ? "border-[#6d28d9] bg-[#6d28d9] text-white"
+                        : "border-[#d5cce9]"
+                    }`}
+                  >
+                    {selected ? "✓" : ""}
+                  </span>
+                  <span className="break-words">{option}</span>
                 </button>
-              ))}
-            </div>
+              );
+            })}
+          </div>
           </section>
         ))}
 

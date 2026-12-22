@@ -1,6 +1,7 @@
 import { useContext } from "react";
 import { Link } from "react-router-dom";
 import { AuthContext } from "../../context/AuthContext";
+import { APP_CONFIG } from "../../config/brand";
 
 const Footer = () => {
   const currentYear = new Date().getFullYear();
@@ -29,40 +30,40 @@ const Footer = () => {
           { to: "/announcements", label: "Announcements" },
         ]
       : [
-          { to: "/login", label: "Login" },
-          { to: "/register", label: "Register" },
-          { to: "/certificates/verify", label: "Verify Certificate" },
+          { to: "/", label: "Home" },
+          { to: "/catalog", label: "Explore Courses" },
+          { to: "/login", label: "Sign In" },
+          { to: "/register", label: "Get Started" },
         ];
 
   return (
-    <footer className="mt-auto border-t border-[#ece8f7] bg-white print:hidden">
-      <div className="mx-auto max-w-7xl px-6 py-10">
+    <footer className="mt-auto border-t border-[#e9e4f5] bg-white print:hidden">
+      <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
         <div className="grid gap-8 md:grid-cols-3">
           <div className="space-y-3">
-            <div className="flex items-center gap-3">
+            <Link to="/" className="inline-flex items-center gap-2.5">
               <img
-                src="/learnmax.png"
-                alt="LearnMax logo"
-                className="h-10 w-10 rounded-2xl object-cover"
+                src={APP_CONFIG.logoUrl}
+                alt={`${APP_CONFIG.name} logo`}
+                className="h-9 w-9 rounded-xl object-cover"
               />
               <div>
-                <p className="text-lg font-semibold text-[#1f1637]">LearnMax</p>
-                <p className="text-sm text-[#7a7392]">
-                  E-learning platform by Nikul Kumar
+                <p className="text-base font-semibold text-[#1b1433]">
+                  {APP_CONFIG.name}
                 </p>
+                <p className="text-xs text-[#6e6785]">{APP_CONFIG.tagline}</p>
               </div>
-            </div>
-            <p className="max-w-sm text-sm leading-6 text-[#6b6680]">
-              Learn, manage courses, and keep teaching and learning in one clean
-              workspace.
+            </Link>
+            <p className="max-w-sm text-sm leading-6 text-[#6e6785]">
+              {APP_CONFIG.description}
             </p>
           </div>
 
           <div>
-            <h4 className="text-sm font-semibold uppercase tracking-wide text-[#1f1637]">
-              Quick Links
+            <h4 className="text-xs font-semibold uppercase tracking-wider text-[#1b1433]">
+              Navigation
             </h4>
-            <div className="mt-4 flex flex-col gap-2 text-sm text-[#6b6680]">
+            <div className="mt-4 flex flex-col gap-2 text-sm text-[#6e6785]">
               {quickLinks.map((link) => (
                 <Link
                   key={link.to}
@@ -76,25 +77,32 @@ const Footer = () => {
           </div>
 
           <div>
-            <h4 className="text-sm font-semibold uppercase tracking-wide text-[#1f1637]">
-              Verification & Support
+            <h4 className="text-xs font-semibold uppercase tracking-wider text-[#1b1433]">
+              Verification & Access
             </h4>
-            <div className="mt-4 flex flex-col gap-2 text-sm text-[#6b6680]">
+            <div className="mt-4 flex flex-col gap-2 text-sm text-[#6e6785]">
               <Link to="/certificates/verify" className="hover:text-[#6d28d9]">
                 Verify a Certificate
+              </Link>
+              <Link to="/catalog" className="hover:text-[#6d28d9]">
+                Public Course Catalog
               </Link>
               {user && (
                 <Link to="/profile" className="hover:text-[#6d28d9]">
                   Profile Settings
                 </Link>
               )}
-              <p>Teacher access is managed by admin approval.</p>
+              <p className="text-xs text-[#6e6785]">
+                Instructor accounts are enabled through admin approval.
+              </p>
             </div>
           </div>
         </div>
 
-        <div className="mt-8 border-t border-[#f2eefb] pt-5 text-sm text-[#7a7392]">
-          <p>&copy; {currentYear} LearnMax. E-learning platform by Nikul Kumar.</p>
+        <div className="mt-8 border-t border-[#f2eefb] pt-5 text-xs text-[#6e6785]">
+          <p>
+            &copy; {currentYear} {APP_CONFIG.name}. {APP_CONFIG.tagline}.
+          </p>
         </div>
       </div>
     </footer>

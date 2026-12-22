@@ -1,11 +1,24 @@
-import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import { AuthContext } from "../../context/AuthContext";
 import ConfirmModal from "../../components/ui/ConfirmModal";
+import Badge from "../../components/ui/Badge";
 import { EmptyState, LoadingSpinner } from "../../components/ui/StateBlocks";
+import CurriculumSidebar from "../../components/course/CurriculumSidebar";
+import MediaPreview from "../../components/course/MediaPreview";
 import SectionAccordion from "../../components/course/SectionAccordion";
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  AwardIcon,
+  CheckCircleIcon,
+  ClipboardCheckIcon,
+  CloseIcon,
+  MenuIcon,
+} from "../../components/ui/Icons";
 import usePageTitle from "../../utils/usePageTitle";
+import { APP_CONFIG } from "../../config/brand";
 import { getErrorMessage } from "../../api/axiosInstance";
 import {
   createLesson,
@@ -13,12 +26,15 @@ import {
   deleteLesson,
   deleteSection,
   getCourseContent,
+  reorderLessons,
+  reorderSections,
   updateLesson,
   updateSection,
   uploadMedia,
 } from "../../api/contentApi";
 import {
   completeLesson,
+  getCourseById,
   getMyEnrollments,
   getQuizByCourse,
 } from "../../api/courseApi";
@@ -27,7 +43,6 @@ import QuizSection from "../student/QuizSection";
 const blankLesson = { title: "", content: "", imageUrl: "", videoUrl: "" };
 
 const CourseContent = () => {
-  usePageTitle("Course Content | LearnMax");
   const { courseId } = useParams();
   const navigate = useNavigate();
   const { user } = useContext(AuthContext);
@@ -36,13 +51,18 @@ const CourseContent = () => {
   const isAdmin = user?.role === "admin";
   const requestSeqRef = useRef(0);
 
+  const [courseTitle, setCourseTitle] = useState("Course Content");
   const [sections, setSections] = useState([]);
   const [expanded, setExpanded] = useState(new Set());
+  const [activeLessonId, setActiveLessonId] = useState("");
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [accessError, setAccessError] = useState("");
   const [quiz, setQuiz] = useState(null);
+  const [enrollmentId, setEnrollmentId] = useState("");
   const [completedLessons, setCompletedLessons] = useState([]);
   const [progress, setProgress] = useState(0);
+  const [isCompleted, setIsCompleted] = useState(false);
   const [newSectionTitle, setNewSectionTitle] = useState("");
   const [draftLessons, setDraftLessons] = useState({});
   const [editSectionId, setEditSectionId] = useState("");
@@ -52,10 +72,29 @@ const CourseContent = () => {
   const [busyId, setBusyId] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(null);
 
-  const totalLessons = sections.reduce(
-    (sum, section) => sum + section.lessons.length,
-    0
+  usePageTitle(`${courseTitle} | ${APP_CONFIG.name}`);
+
+  const flatLessons = useMemo(() => {
+    const items = [];
+    sections.forEach((section, sIdx) => {
+      section.lessons.forEach((lesson) => {
+        items.push({ ...lesson, sectionTitle: section.title, sectionIndex: sIdx + 1 });
+      });
+    });
+    return items;
+  }, [sections]);
+
+  const activeLessonIndex = useMemo(
+    () => flatLessons.findIndex((item) => item._id === activeLessonId),
+    [flatLessons, activeLessonId]
   );
+  const activeLesson =
+    activeLessonIndex >= 0 ? flatLessons[activeLessonIndex] : null;
+  const prevLesson = activeLessonIndex > 0 ? flatLessons[activeLessonIndex - 1] : null;
+  const nextLesson =
+    activeLessonIndex >= 0 && activeLessonIndex < flatLessons.length - 1
+      ? flatLessons[activeLessonIndex + 1]
+      : null;
 
   const syncDrafts = (contentSections) => {
     setDraftLessons((current) => {
@@ -73,7 +112,8 @@ const CourseContent = () => {
       setLoading(true);
       setAccessError("");
       const contentRes = await getCourseContent(courseId);
-      const [quizRes, enrollRes] = await Promise.all([
+      const [courseRes, quizRes, enrollRes] = await Promise.all([
+        getCourseById(courseId).catch(() => null),
         getQuizByCourse(courseId).catch(() => ({ data: null })),
         isStudent
           ? getMyEnrollments().catch(() => ({ data: [] }))
@@ -82,30 +122,40 @@ const CourseContent = () => {
 
       if (seq !== requestSeqRef.current) return;
 
+      if (courseRes?.data?.title) {
+        setCourseTitle(courseRes.data.title);
+      }
+
       const courseSections = contentRes.data || [];
       setSections(courseSections);
       setExpanded(new Set(courseSections.map((section) => section._id)));
       syncDrafts(courseSections);
       setQuiz(quizRes.data || null);
 
+      const allLessons = courseSections.flatMap((s) => s.lessons);
+      setActiveLessonId((prev) =>
+        prev && allLessons.some((l) => l._id === prev)
+          ? prev
+          : allLessons[0]?._id || ""
+      );
+
       if (isStudent) {
         const currentEnrollment = (enrollRes.data || []).find(
           (item) => item.course?._id === courseId
         );
+        setEnrollmentId(currentEnrollment?._id || "");
         setCompletedLessons(
           (currentEnrollment?.completedLessons || []).map((id) => id.toString())
         );
         setProgress(currentEnrollment?.progress || 0);
+        setIsCompleted(Boolean(currentEnrollment?.isCompleted));
       }
     } catch (error) {
       if (seq !== requestSeqRef.current) return;
       const status = error.response?.status;
       if (status === 403 || status === 404) {
         setAccessError(
-          getErrorMessage(
-            error,
-            "You do not have access to this course content."
-          )
+          getErrorMessage(error, "You do not have access to this course content.")
         );
         setSections([]);
         setQuiz(null);
@@ -155,6 +205,63 @@ const CourseContent = () => {
       toast.error(getErrorMessage(error, "Failed to upload file"), {
         id: toastId,
       });
+    }
+  };
+
+  const handleMoveSection = async (index, direction) => {
+    const targetIndex = index + direction;
+    if (targetIndex < 0 || targetIndex >= sections.length) return;
+
+    const reordered = [...sections];
+    [reordered[index], reordered[targetIndex]] = [
+      reordered[targetIndex],
+      reordered[index],
+    ];
+    setSections(reordered);
+    setBusyId("reorder-sections");
+
+    try {
+      await reorderSections(
+        courseId,
+        reordered.map((s) => s._id)
+      );
+      toast.success("Section order updated");
+    } catch (error) {
+      toast.error(getErrorMessage(error, "Failed to reorder sections"));
+      await loadContent();
+    } finally {
+      setBusyId("");
+    }
+  };
+
+  const handleMoveLesson = async (sectionId, index, direction) => {
+    const section = sections.find((s) => s._id === sectionId);
+    if (!section) return;
+    const targetIndex = index + direction;
+    if (targetIndex < 0 || targetIndex >= section.lessons.length) return;
+
+    const nextLessons = [...section.lessons];
+    [nextLessons[index], nextLessons[targetIndex]] = [
+      nextLessons[targetIndex],
+      nextLessons[index],
+    ];
+
+    setSections((prev) =>
+      prev.map((s) => (s._id === sectionId ? { ...s, lessons: nextLessons } : s))
+    );
+    setBusyId("reorder-lessons");
+
+    try {
+      await reorderLessons(
+        sectionId,
+        nextLessons.map((l) => l._id)
+      );
+      toast.success("Lesson order updated");
+    } catch (error) {
+      toast.error(getErrorMessage(error, "Failed to reorder lessons"));
+      await loadContent();
+    } finally {
+      setBusyId("");
     }
   };
 
@@ -304,7 +411,13 @@ const CourseContent = () => {
         (res.data.completedLessons || []).map((item) => item.toString())
       );
       setProgress(res.data.progress || 0);
-      toast.success("Lesson completed", { id: toastId });
+      setIsCompleted(Boolean(res.data.isCompleted));
+      toast.success(
+        res.data.isCompleted
+          ? "Course completed! Certificate unlocked."
+          : "Lesson completed",
+        { id: toastId }
+      );
     } catch (error) {
       toast.error(
         getErrorMessage(error, "Failed to mark lesson as complete"),
@@ -324,18 +437,16 @@ const CourseContent = () => {
   if (accessError) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#f8f7fb] px-4 py-10">
-        <div className="w-full max-w-xl rounded-[32px] border border-[#f5d0d0] bg-white p-10 text-center shadow-sm">
-          <span className="inline-flex rounded-full bg-[#fff1f1] px-4 py-1 text-sm font-medium text-[#b42318]">
-            Access Denied
-          </span>
-          <h1 className="mt-6 text-3xl font-semibold text-[#1f1637]">
+        <div className="lmx-card w-full max-w-xl border-[#f5c2c2] p-10 text-center">
+          <Badge tone="danger">Access Denied</Badge>
+          <h1 className="mt-5 text-3xl font-semibold text-[#1b1433]">
             Content Unavailable
           </h1>
-          <p className="mt-3 text-sm leading-7 text-[#6b6680]">{accessError}</p>
+          <p className="mt-3 text-sm leading-7 text-[#6e6785]">{accessError}</p>
           <button
             type="button"
             onClick={() => navigate(-1)}
-            className="mt-8 rounded-full bg-[#6d28d9] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#5b21b6]"
+            className="lmx-btn-primary mt-8"
           >
             Go Back
           </button>
@@ -344,171 +455,324 @@ const CourseContent = () => {
     );
   }
 
-  return (
-    <div className="min-h-screen bg-[#f6f4fb] p-4 sm:p-6 lg:p-8">
-      <div className="mx-auto max-w-7xl space-y-8">
-        <section className="rounded-4xl border border-[#ece8f7] bg-[linear-gradient(135deg,#f7f3ff_0%,#ffffff_55%,#f4f0ff_100%)] p-6 shadow-sm sm:p-8">
-          <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
-            <div className="space-y-3">
-              <span className="inline-flex rounded-full bg-white px-4 py-1.5 text-sm font-semibold text-[#6d28d9]">
-                {isAdmin
-                  ? "Admin Read-Only Inspection"
-                  : isTeacher
-                  ? "Course Builder"
-                  : "Learning Workspace"}
-              </span>
-              <h1 className="max-w-3xl text-3xl font-semibold tracking-tight text-[#1f1637] sm:text-4xl">
-                {isAdmin
-                  ? "Inspect course sections, lessons, and quiz"
-                  : isTeacher
-                  ? "Manage sections, lessons, and media in one place"
-                  : "Learn with clean lesson notes, images, and video support"}
-              </h1>
-              <p className="max-w-2xl text-base leading-7 text-[#665f7b]">
-                {isAdmin
-                  ? "You are viewing this course in read-only moderation mode."
-                  : isTeacher
-                  ? "Edit, delete, and organize course content without leaving this page."
-                  : "Move section by section, mark lessons complete, and come back anytime."}
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-3">
-              <Link
-                to={`/courses/${courseId}`}
-                className="rounded-full border border-[#d9cff6] bg-white px-5 py-3 text-sm font-semibold text-[#6d28d9] transition hover:bg-[#f7f3ff]"
-              >
-                Course Details
-              </Link>
+  // Focused two-column learning/inspection workspace for Students & Admins
+  if (!isTeacher) {
+    const activeDone = activeLesson
+      ? completedLessons.includes(activeLesson._id)
+      : false;
+
+    const sidebarProps = {
+      sections,
+      activeLessonId,
+      completedLessons,
+      progress,
+      isStudent,
+      hasQuiz: Boolean(quiz),
+      enrollmentId,
+      isCompleted,
+      onSelectLesson: (id) => {
+        setActiveLessonId(id);
+        setSidebarOpen(false);
+      },
+      onOpenQuiz: () => navigate(`/courses/${courseId}/quiz`),
+      onOpenCertificate: () =>
+        navigate(`/certificate/enrollment/${enrollmentId}`),
+    };
+
+    return (
+      <div className="min-h-screen bg-[#f8f7fb]">
+        {/* Top workspace bar */}
+        <header className="sticky top-0 z-30 border-b border-[#e9e4f5] bg-white/95 backdrop-blur">
+          <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-6">
+            <div className="flex min-w-0 items-center gap-3">
               <button
                 type="button"
-                onClick={() => navigate(-1)}
-                className="rounded-full border border-[#d9cff6] bg-white px-5 py-3 text-sm font-semibold text-[#6d28d9] transition hover:bg-[#f7f3ff]"
+                onClick={() => setSidebarOpen(true)}
+                aria-label="Open curriculum menu"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#e9e4f5] text-[#1b1433] lg:hidden"
               >
-                Back
+                <MenuIcon className="h-5 w-5" />
               </button>
-              {quiz && isStudent && (
-                <button
-                  type="button"
-                  onClick={() => navigate(`/courses/${courseId}/quiz`)}
-                  className="rounded-full bg-[#6d28d9] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#5b21b6]"
-                >
-                  Take Quiz
-                </button>
+              <Link
+                to={`/courses/${courseId}`}
+                className="hidden items-center gap-1.5 text-sm font-medium text-[#6e6785] hover:text-[#6d28d9] sm:inline-flex"
+              >
+                <ArrowLeftIcon className="h-4 w-4" />
+                Course
+              </Link>
+              <h1 className="truncate text-sm font-semibold text-[#1b1433] sm:text-base">
+                {courseTitle}
+              </h1>
+              {isAdmin && (
+                <Badge tone="warning" className="hidden shrink-0 sm:inline-flex">
+                  Admin Read-Only
+                </Badge>
               )}
             </div>
+
+            <div className="flex shrink-0 items-center gap-2">
+              {isStudent && quiz && (
+                <Link
+                  to={`/courses/${courseId}/quiz`}
+                  className="lmx-btn-secondary hidden px-4 py-2 text-xs sm:inline-flex"
+                >
+                  <ClipboardCheckIcon className="h-3.5 w-3.5" />
+                  Quiz
+                </Link>
+              )}
+              {isStudent && isCompleted && enrollmentId && (
+                <Link
+                  to={`/certificate/enrollment/${enrollmentId}`}
+                  className="lmx-btn-primary px-4 py-2 text-xs"
+                >
+                  <AwardIcon className="h-3.5 w-3.5" />
+                  Certificate
+                </Link>
+              )}
+              <button
+                type="button"
+                onClick={() =>
+                  navigate(isAdmin ? "/admin/courses" : "/my-courses")
+                }
+                className="rounded-full border border-[#e9e4f5] px-3.5 py-2 text-xs font-semibold text-[#4a4263] hover:bg-[#faf8ff]"
+              >
+                Exit
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <div className="mx-auto flex max-w-[1440px]">
+          {/* Desktop curriculum sidebar */}
+          <aside className="sticky top-16 hidden h-[calc(100vh-4rem)] w-80 shrink-0 border-r border-[#e9e4f5] bg-white p-5 lg:block">
+            <CurriculumSidebar {...sidebarProps} />
+          </aside>
+
+          {/* Mobile curriculum drawer */}
+          <div
+            className={`fixed inset-0 z-50 lg:hidden ${
+              sidebarOpen ? "pointer-events-auto" : "pointer-events-none"
+            }`}
+          >
+            <button
+              type="button"
+              aria-label="Close curriculum menu"
+              onClick={() => setSidebarOpen(false)}
+              className={`absolute inset-0 bg-[#1b1433]/35 transition-opacity ${
+                sidebarOpen ? "opacity-100" : "opacity-0"
+              }`}
+            />
+            <aside
+              className={`relative z-10 flex h-full w-80 max-w-[85vw] flex-col bg-white p-5 shadow-xl transition-transform ${
+                sidebarOpen ? "translate-x-0" : "-translate-x-full"
+              }`}
+            >
+              <div className="mb-4 flex items-center justify-between">
+                <p className="text-sm font-semibold text-[#1b1433]">
+                  Curriculum
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setSidebarOpen(false)}
+                  aria-label="Close drawer"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#e9e4f5]"
+                >
+                  <CloseIcon className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="min-h-0 flex-1">
+                <CurriculumSidebar {...sidebarProps} />
+              </div>
+            </aside>
           </div>
 
-          <div className="mt-8 grid gap-4 md:grid-cols-3">
-            <div className="rounded-3xl bg-white/90 p-5">
-              <p className="text-sm text-[#7a7392]">Sections</p>
-              <p className="mt-2 text-3xl font-semibold text-[#1f1637]">
-                {sections.length}
+          {/* Active lesson reader */}
+          <main className="min-w-0 flex-1 p-4 sm:p-6 lg:p-10">
+            {isAdmin && (
+              <div className="mb-6 rounded-2xl border border-[#f3d19e] bg-[#fff5e8] px-4 py-3 text-sm text-[#a14b07]">
+                You are inspecting this course in read-only admin moderation
+                mode. Editing controls are restricted to the course owner.
+              </div>
+            )}
+
+            {flatLessons.length === 0 ? (
+              <EmptyState
+                title="No lessons available yet"
+                description="The instructor has not added lessons to this course yet."
+              />
+            ) : activeLesson ? (
+              <div className="mx-auto max-w-4xl space-y-6">
+                <article className="lmx-card p-6 sm:p-8">
+                  <div className="flex flex-col gap-4 border-b border-[#f0ecf8] pb-5 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="min-w-0 space-y-1.5">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-[#6d28d9]">
+                        Section {activeLesson.sectionIndex}:{" "}
+                        {activeLesson.sectionTitle}
+                      </p>
+                      <h2 className="break-words text-2xl font-semibold text-[#1b1433] sm:text-3xl">
+                        {activeLesson.title}
+                      </h2>
+                    </div>
+
+                    {isStudent && (
+                      <button
+                        type="button"
+                        onClick={() => handleCompleteLesson(activeLesson._id)}
+                        disabled={activeDone}
+                        className={`inline-flex shrink-0 items-center justify-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold transition ${
+                          activeDone
+                            ? "cursor-default bg-[#eaf9f0] text-[#157a49]"
+                            : "bg-[#6d28d9] text-white hover:bg-[#5b21b6]"
+                        }`}
+                      >
+                        <CheckCircleIcon className="h-4 w-4" />
+                        {activeDone ? "Completed" : "Mark Complete"}
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="mt-6 space-y-6">
+                    <MediaPreview item={activeLesson} />
+                    <div className="whitespace-pre-line font-serif text-[17px] leading-8 text-[#3f3757]">
+                      {activeLesson.content}
+                    </div>
+                  </div>
+                </article>
+
+                {/* Prev / Next lesson bar */}
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  {prevLesson ? (
+                    <button
+                      type="button"
+                      onClick={() => setActiveLessonId(prevLesson._id)}
+                      className="lmx-btn-secondary justify-start"
+                    >
+                      <ArrowLeftIcon className="h-4 w-4 shrink-0" />
+                      <span className="max-w-[200px] truncate">
+                        {prevLesson.title}
+                      </span>
+                    </button>
+                  ) : (
+                    <span />
+                  )}
+
+                  {nextLesson ? (
+                    <button
+                      type="button"
+                      onClick={() => setActiveLessonId(nextLesson._id)}
+                      className="lmx-btn-primary justify-end"
+                    >
+                      <span className="max-w-[200px] truncate">
+                        {nextLesson.title}
+                      </span>
+                      <ArrowRightIcon className="h-4 w-4 shrink-0" />
+                    </button>
+                  ) : isStudent && quiz ? (
+                    <Link
+                      to={`/courses/${courseId}/quiz`}
+                      className="lmx-btn-primary"
+                    >
+                      <ClipboardCheckIcon className="h-4 w-4" />
+                      Continue to Quiz
+                    </Link>
+                  ) : null}
+                </div>
+
+                {quiz && isAdmin && (
+                  <section className="lmx-card p-6">
+                    <h3 className="text-xl font-semibold text-[#1b1433]">
+                      Quiz Answer Key (Admin Read-Only)
+                    </h3>
+                    <div className="mt-4">
+                      <QuizSection quiz={quiz} />
+                    </div>
+                  </section>
+                )}
+              </div>
+            ) : null}
+          </main>
+        </div>
+      </div>
+    );
+  }
+
+  // Teacher Course Builder Mode with Section & Lesson Ordering
+  return (
+    <div className="min-h-screen bg-[#f8f7fb] p-4 sm:p-6 lg:p-8">
+      <div className="mx-auto max-w-6xl space-y-6">
+        <section className="lmx-card p-6 sm:p-8">
+          <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+            <div className="min-w-0 space-y-2">
+              <Badge>Course Builder</Badge>
+              <h1 className="break-words text-2xl font-semibold text-[#1b1433] sm:text-3xl">
+                {courseTitle}
+              </h1>
+              <p className="text-sm text-[#6e6785]">
+                Add, edit, reorder, and delete sections and lessons. Student
+                progress recalculates automatically.
               </p>
             </div>
-            <div className="rounded-3xl bg-white/90 p-5">
-              <p className="text-sm text-[#7a7392]">Lessons</p>
-              <p className="mt-2 text-3xl font-semibold text-[#1f1637]">
-                {totalLessons}
-              </p>
-            </div>
-            <div className="rounded-3xl bg-white/90 p-5">
-              <p className="text-sm text-[#7a7392]">
-                {isStudent ? "Progress" : "Mode"}
-              </p>
-              <p className="mt-2 text-3xl font-semibold text-[#1f1637]">
-                {isStudent ? `${progress}%` : isAdmin ? "Read-Only" : "Edit"}
-              </p>
+            <div className="flex shrink-0 flex-wrap gap-2.5">
+              <Link
+                to={`/courses/${courseId}`}
+                className="lmx-btn-secondary py-2.5 text-xs"
+              >
+                Preview
+              </Link>
+              <Link
+                to={`/teacher/course/${courseId}/quiz/create`}
+                className="lmx-btn-secondary py-2.5 text-xs"
+              >
+                Manage Quiz
+              </Link>
+              <Link
+                to="/teacher/courses"
+                className="lmx-btn-primary py-2.5 text-xs"
+              >
+                Back to Courses
+              </Link>
             </div>
           </div>
         </section>
 
-        {isStudent && totalLessons > 0 && (
-          <section className="rounded-[28px] border border-[#ece8f7] bg-white p-6 shadow-sm">
-            <div className="flex items-center justify-between gap-4 text-sm">
-              <span className="text-[#6b6680]">
-                {completedLessons.length} of {totalLessons} lessons completed
-              </span>
-              <span className="font-semibold text-[#1f1637]">
-                {progress}% complete
-              </span>
-            </div>
-            <div className="mt-4 h-3 rounded-full bg-[#ece8f7]">
-              <div
-                className="h-3 rounded-full bg-[#6d28d9]"
-                style={{ width: `${progress}%` }}
-              ></div>
-            </div>
-          </section>
-        )}
-
-        {isTeacher && (
-          <section className="grid gap-6 xl:grid-cols-[0.9fr_1.4fr]">
-            <div className="rounded-[28px] border border-[#ece8f7] bg-white p-6 shadow-sm">
-              <h2 className="text-2xl font-semibold text-[#1f1637]">
-                Add Section
-              </h2>
-              <p className="mt-2 text-sm leading-6 text-[#6b6680]">
-                Create clear sections before adding detailed lessons.
-              </p>
-              <div className="mt-5 space-y-4">
-                <input
-                  type="text"
-                  value={newSectionTitle}
-                  onChange={(e) => setNewSectionTitle(e.target.value)}
-                  placeholder="Example: Introduction"
-                  className="w-full rounded-2xl border border-[#ddd6f3] px-4 py-3 text-sm text-[#1f1637] outline-none transition focus:border-[#6d28d9]"
-                />
-                <button
-                  type="button"
-                  onClick={handleAddSection}
-                  disabled={busyId === "add-section"}
-                  className="w-full rounded-full bg-[#6d28d9] py-3 text-sm font-semibold text-white transition hover:bg-[#5b21b6] disabled:opacity-70"
-                >
-                  {busyId === "add-section" ? "Adding..." : "Add Section"}
-                </button>
-              </div>
-            </div>
-            <div className="rounded-[28px] border border-[#ece8f7] bg-white p-6 shadow-sm">
-              <h2 className="text-2xl font-semibold text-[#1f1637]">
-                Content Style
-              </h2>
-              <div className="mt-5 grid gap-4 sm:grid-cols-3">
-                <div className="rounded-[22px] bg-[#faf8ff] p-4 text-sm leading-6 text-[#6b6680]">
-                  <p className="font-semibold text-[#1f1637]">Readable notes</p>
-                  Keep lessons short and natural.
-                </div>
-                <div className="rounded-[22px] bg-[#faf8ff] p-4 text-sm leading-6 text-[#6b6680]">
-                  <p className="font-semibold text-[#1f1637]">Useful visuals</p>
-                  Add images or videos when they help learning.
-                </div>
-                <div className="rounded-[22px] bg-[#faf8ff] p-4 text-sm leading-6 text-[#6b6680]">
-                  <p className="font-semibold text-[#1f1637]">Quick edits</p>
-                  Manage everything from this page.
-                </div>
-              </div>
-            </div>
-          </section>
-        )}
+        <section className="lmx-card p-6">
+          <h2 className="text-lg font-semibold text-[#1b1433]">Add Section</h2>
+          <div className="mt-4 flex flex-col gap-3 sm:flex-row">
+            <input
+              type="text"
+              aria-label="New section title"
+              value={newSectionTitle}
+              onChange={(e) => setNewSectionTitle(e.target.value)}
+              placeholder="Example: Getting Started"
+              className="lmx-input flex-1"
+            />
+            <button
+              type="button"
+              onClick={handleAddSection}
+              disabled={busyId === "add-section"}
+              className="lmx-btn-primary shrink-0"
+            >
+              {busyId === "add-section" ? "Adding..." : "Add Section"}
+            </button>
+          </div>
+        </section>
 
         {sections.length === 0 ? (
           <EmptyState
-            title="No content yet"
-            description={
-              isTeacher
-                ? "Add a section and start building lessons."
-                : "This course has no content yet."
-            }
+            title="No sections yet"
+            description="Create your first section above to begin adding lessons."
           />
         ) : (
-          <section className="space-y-6">
+          <section className="space-y-5">
             {sections.map((section, sectionIndex) => (
               <SectionAccordion
                 key={section._id}
                 section={section}
                 sectionIndex={sectionIndex}
+                totalSections={sections.length}
                 isOpen={expanded.has(section._id)}
-                isStudent={isStudent}
-                isTeacher={isTeacher}
+                isStudent={false}
+                isTeacher={true}
                 completedLessons={completedLessons}
                 busyId={busyId}
                 editingSection={editSectionId === section._id}
@@ -517,6 +781,8 @@ const CourseContent = () => {
                 editLesson={editLesson}
                 draftLesson={draftLessons[section._id] || blankLesson}
                 onToggle={toggleSection}
+                onMoveSection={handleMoveSection}
+                onMoveLesson={handleMoveLesson}
                 onStartEditSection={(sec) => {
                   setEditSectionId(sec._id);
                   setEditSectionTitle(sec.title);
@@ -574,12 +840,12 @@ const CourseContent = () => {
           </section>
         )}
 
-        {quiz && (isTeacher || isAdmin) && (
-          <section className="rounded-[28px] border border-[#ece8f7] bg-white p-6 shadow-sm">
-            <h2 className="text-2xl font-semibold text-[#1f1637]">
+        {quiz && (
+          <section className="lmx-card p-6">
+            <h2 className="text-xl font-semibold text-[#1b1433]">
               Quiz Preview
             </h2>
-            <div className="mt-6">
+            <div className="mt-5">
               <QuizSection quiz={quiz} />
             </div>
           </section>

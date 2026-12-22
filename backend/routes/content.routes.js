@@ -13,6 +13,8 @@ const {
   deleteSection,
   updateLesson,
   deleteLesson,
+  reorderSections,
+  reorderLessons,
   uploadMedia,
 } = require("../controllers/content.controller");
 
@@ -48,6 +50,20 @@ router.delete(
   protect,
   authorizeRoles("teacher"),
   deleteLesson
+);
+
+router.patch(
+  "/sections/reorder",
+  protect,
+  authorizeRoles("teacher"),
+  reorderSections
+);
+
+router.patch(
+  "/lessons/reorder",
+  protect,
+  authorizeRoles("teacher"),
+  reorderLessons
 );
 
 router.post(
