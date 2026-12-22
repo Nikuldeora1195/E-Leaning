@@ -39,7 +39,7 @@ const createQuiz = async (req, res) => {
       });
     }
 
-    const course = await Course.findById(courseId);
+    const course = await Course.findOne({ _id: courseId, isDeleted: { $ne: true } });
     if (!course) {
       return res.status(404).json({ message: "Course not found" });
     }
@@ -121,7 +121,7 @@ const deleteQuiz = async (req, res) => {
       return res.status(400).json({ message: "Invalid course ID" });
     }
 
-    const course = await Course.findById(courseId);
+    const course = await Course.findOne({ _id: courseId, isDeleted: { $ne: true } });
     if (!course) {
       return res.status(404).json({ message: "Course not found" });
     }
@@ -156,7 +156,10 @@ const getQuizByCourse = async (req, res) => {
       return res.status(400).json({ message: "Invalid course ID" });
     }
 
-    const course = await Course.findById(courseId).select("createdBy isPublished");
+    const course = await Course.findOne({
+      _id: courseId,
+      isDeleted: { $ne: true },
+    }).select("createdBy isPublished");
     if (!course) {
       return res.status(404).json({ message: "Course not found" });
     }
@@ -222,7 +225,10 @@ const submitQuiz = async (req, res) => {
       return res.status(404).json({ message: "Quiz not found" });
     }
 
-    const course = await Course.findById(quiz.course).select("isPublished");
+    const course = await Course.findOne({
+      _id: quiz.course,
+      isDeleted: { $ne: true },
+    }).select("isPublished");
     if (!course || !course.isPublished) {
       return res.status(404).json({ message: "Course is not available" });
     }

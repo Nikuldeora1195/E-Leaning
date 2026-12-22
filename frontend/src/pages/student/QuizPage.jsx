@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import {
@@ -7,8 +7,10 @@ import {
   submitQuiz,
 } from "../../api/courseApi";
 import StudentLayout from "../../components/app/StudentLayout";
+import usePageTitle from "../../utils/usePageTitle";
 
 const QuizPage = () => {
+  usePageTitle("Course Quiz | LearnMax");
   const { courseId } = useParams();
   const [quiz, setQuiz] = useState(null);
   const [answers, setAnswers] = useState([]);
@@ -18,7 +20,7 @@ const QuizPage = () => {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
-  const loadQuizPage = async () => {
+  const loadQuizPage = useCallback(async () => {
     try {
       setLoading(true);
 
@@ -40,11 +42,11 @@ const QuizPage = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [courseId]);
 
   useEffect(() => {
     loadQuizPage();
-  }, [courseId]);
+  }, [loadQuizPage]);
 
   const handleAnswer = (questionIndex, optionIndex) => {
     setAnswers((prev) =>

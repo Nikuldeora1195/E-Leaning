@@ -10,18 +10,35 @@ const {
   reviewTeacherRequest,
   toggleUserStatus,
   getAllCourses,
+  toggleCoursePublishModeration,
   deleteCourse,
-  getAdminStats
+  getAdminStats,
 } = require("../controllers/admin.controller");
 
 // Users
 router.get("/users", protect, authorizeRoles("admin"), getAllUsers);
 router.put("/users/:id/role", protect, authorizeRoles("admin"), updateUserRole);
-router.put("/users/:id/teacher-request", protect, authorizeRoles("admin"), reviewTeacherRequest);
-router.put("/users/:id/status", protect, authorizeRoles("admin"), toggleUserStatus);
+router.put(
+  "/users/:id/teacher-request",
+  protect,
+  authorizeRoles("admin"),
+  reviewTeacherRequest
+);
+router.put(
+  "/users/:id/status",
+  protect,
+  authorizeRoles("admin"),
+  toggleUserStatus
+);
 
 // Courses
 router.get("/courses", protect, authorizeRoles("admin"), getAllCourses);
+router.patch(
+  "/courses/:id/publish",
+  protect,
+  authorizeRoles("admin"),
+  toggleCoursePublishModeration
+);
 router.delete("/courses/:id", protect, authorizeRoles("admin"), deleteCourse);
 
 // Stats

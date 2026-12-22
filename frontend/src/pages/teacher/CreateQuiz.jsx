@@ -26,7 +26,7 @@ const CreateQuiz = () => {
         const res = await getQuizByCourse(courseId);
         const quiz = res.data;
         setTitle(quiz.title || "");
-        setPassingScore(quiz.passingScore || 60);
+        setPassingScore(quiz.passingScore ?? 60);
         setQuestions(
           quiz.questions?.length
             ? quiz.questions.map((question) => ({
@@ -40,7 +40,7 @@ const CreateQuiz = () => {
                         question.options?.[2] || "",
                         question.options?.[3] || "",
                       ],
-                correctAnswer: Number(question.correctAnswer) || 0,
+                correctAnswer: Number(question.correctAnswer ?? 0),
               }))
             : [createEmptyQuestion()]
         );

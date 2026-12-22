@@ -1,6 +1,10 @@
 const User = require("../models/User");
 const Course = require("../models/Course");
+const Section = require("../models/Section");
+const Lesson = require("../models/Lesson");
 const Enrollment = require("../models/Enrollment");
+const Certificate = require("../models/Certificate");
+const { softDeleteCourse } = require("../services/courseDeletion.service");
 const { isValidObjectId, sanitizeUser } = require("../utils/validation");
 
 const ALLOWED_ROLES = new Set(["student", "teacher", "admin"]);
@@ -8,25 +12,15 @@ const ALLOWED_ROLES = new Set(["student", "teacher", "admin"]);
 const countActiveAdmins = async () =>
   User.countDocuments({ role: "admin", isActive: true });
 
-/**
- * @desc Get all users
- * @route GET /api/admin/users
- * @access Admin
- */
 const getAllUsers = async (_req, res) => {
   try {
-    const users = await User.find();
+    const users = await User.find().sort({ createdAt: -1 });
     res.json(users.map(sanitizeUser));
   } catch {
     res.status(500).json({ message: "Failed to load users" });
   }
 };
 
-/**
- * @desc Update user role
- * @route PUT /api/admin/users/:id/role
- * @access Admin
- */
 const updateUserRole = async (req, res) => {
   try {
     const { id } = req.params;
@@ -74,11 +68,6 @@ const updateUserRole = async (req, res) => {
   }
 };
 
-/**
- * @desc Approve or reject teacher access request
- * @route PUT /api/admin/users/:id/teacher-request
- * @access Admin
- */
 const reviewTeacherRequest = async (req, res) => {
   try {
     const { id } = req.params;
@@ -123,11 +112,6 @@ const reviewTeacherRequest = async (req, res) => {
   }
 };
 
-/**
- * @desc Enable / Disable user
- * @route PUT /api/admin/users/:id/status
- * @access Admin
- */
 const toggleUserStatus = async (req, res) => {
   try {
     const { id } = req.params;
@@ -165,25 +149,108 @@ const toggleUserStatus = async (req, res) => {
   }
 };
 
-/**
- * @desc Get all courses
- * @route GET /api/admin/courses
- * @access Admin
- */
 const getAllCourses = async (_req, res) => {
   try {
-    const courses = await Course.find().populate("createdBy", "name email");
-    res.json(courses);
+    const courses = await Course.find({ isDeleted: { $ne: true } })
+      .populate("createdBy", "name email")
+      .sort({ createdAt: -1 })
+      .lean();
+
+    const courseIds = courses.map((course) => course._id);
+
+    const [sections, enrollmentAgg] = await Promise.all([
+      Section.find({ course: { $in: courseIds } })
+        .select("_id course")
+        .lean(),
+      Enrollment.aggregate([
+        { $match: { course: { $in: courseIds } } },
+        { $group: { _id: "$course", count: { $sum: 1 } } },
+      ]),
+    ]);
+
+    const sectionIds = sections.map((s) => s._id);
+    const lessonAgg = sectionIds.length
+      ? await Lesson.aggregate([
+          { $match: { section: { $in: sectionIds } } },
+          { $group: { _id: "$section", count: { $sum: 1 } } },
+        ])
+      : [];
+
+    const sectionCountByCourse = new Map();
+    const sectionToCourse = new Map();
+    for (const section of sections) {
+      const key = section.course.toString();
+      sectionCountByCourse.set(key, (sectionCountByCourse.get(key) || 0) + 1);
+      sectionToCourse.set(section._id.toString(), key);
+    }
+
+    const lessonCountByCourse = new Map();
+    for (const item of lessonAgg) {
+      const courseKey = sectionToCourse.get(item._id.toString());
+      if (courseKey) {
+        lessonCountByCourse.set(
+          courseKey,
+          (lessonCountByCourse.get(courseKey) || 0) + item.count
+        );
+      }
+    }
+
+    const enrollmentCountByCourse = new Map(
+      enrollmentAgg.map((item) => [item._id.toString(), item.count])
+    );
+
+    const enriched = courses.map((course) => {
+      const key = course._id.toString();
+      return {
+        ...course,
+        sectionCount: sectionCountByCourse.get(key) || 0,
+        lessonCount: lessonCountByCourse.get(key) || 0,
+        enrollmentCount: enrollmentCountByCourse.get(key) || 0,
+      };
+    });
+
+    res.json(enriched);
   } catch {
     res.status(500).json({ message: "Failed to load courses" });
   }
 };
 
-/**
- * @desc Delete course
- * @route DELETE /api/admin/courses/:id
- * @access Admin
- */
+const toggleCoursePublishModeration = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!isValidObjectId(id)) {
+      return res.status(400).json({ message: "Invalid course ID" });
+    }
+
+    const course = await Course.findOne({
+      _id: id,
+      isDeleted: { $ne: true },
+    }).populate("createdBy", "name email");
+
+    if (!course) {
+      return res.status(404).json({ message: "Course not found" });
+    }
+
+    if (typeof req.body?.isPublished === "boolean") {
+      course.isPublished = req.body.isPublished;
+    } else {
+      course.isPublished = !course.isPublished;
+    }
+
+    await course.save();
+
+    res.json({
+      message: course.isPublished
+        ? "Course published by admin"
+        : "Course unpublished by admin",
+      course,
+    });
+  } catch {
+    res.status(500).json({ message: "Failed to update course publish status" });
+  }
+};
+
 const deleteCourse = async (req, res) => {
   try {
     const { id } = req.params;
@@ -192,42 +259,51 @@ const deleteCourse = async (req, res) => {
       return res.status(400).json({ message: "Invalid course ID" });
     }
 
-    const deleted = await Course.findByIdAndDelete(id);
-    if (!deleted) {
+    const archived = await softDeleteCourse(id, req.user.id);
+    if (!archived) {
       return res.status(404).json({ message: "Course not found" });
     }
 
-    res.json({ message: "Course deleted" });
+    res.json({
+      message: "Course archived safely. Historical records and certificates are preserved.",
+    });
   } catch {
     res.status(500).json({ message: "Failed to delete course" });
   }
 };
 
-/**
- * @desc Admin dashboard stats
- * @route GET /api/admin/stats
- * @access Admin
- */
 const getAdminStats = async (_req, res) => {
   try {
+    const activeCourses = await Course.find({ isDeleted: { $ne: true } })
+      .select("_id isPublished")
+      .lean();
+    const activeCourseIds = activeCourses.map((c) => c._id);
+
     const [
       totalUsers,
       totalStudents,
       totalTeachers,
       pendingTeacherRequests,
-      totalCourses,
+      archivedCourses,
       totalEnrollments,
       completedEnrollments,
+      issuedCertificates,
     ] = await Promise.all([
       User.countDocuments(),
       User.countDocuments({ role: "student" }),
       User.countDocuments({ role: "teacher" }),
       User.countDocuments({ teacherRequestStatus: "requested" }),
-      Course.countDocuments(),
-      Enrollment.countDocuments(),
-      Enrollment.countDocuments({ isCompleted: true }),
+      Course.countDocuments({ isDeleted: true }),
+      Enrollment.countDocuments({ course: { $in: activeCourseIds } }),
+      Enrollment.countDocuments({
+        course: { $in: activeCourseIds },
+        isCompleted: true,
+      }),
+      Certificate.countDocuments(),
     ]);
 
+    const publishedCourses = activeCourses.filter((c) => c.isPublished).length;
+    const draftCourses = activeCourses.length - publishedCourses;
     const completionRate =
       totalEnrollments > 0
         ? Math.round((completedEnrollments / totalEnrollments) * 100)
@@ -238,9 +314,14 @@ const getAdminStats = async (_req, res) => {
       totalStudents,
       totalTeachers,
       pendingTeacherRequests,
-      totalCourses,
+      totalCourses: activeCourses.length,
+      publishedCourses,
+      draftCourses,
+      archivedCourses,
       totalEnrollments,
+      completedEnrollments,
       completionRate,
+      issuedCertificates,
     });
   } catch {
     res.status(500).json({ message: "Failed to load admin stats" });
@@ -253,6 +334,7 @@ module.exports = {
   reviewTeacherRequest,
   toggleUserStatus,
   getAllCourses,
+  toggleCoursePublishModeration,
   deleteCourse,
   getAdminStats,
 };

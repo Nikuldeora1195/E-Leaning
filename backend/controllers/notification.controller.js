@@ -29,7 +29,10 @@ const createNotification = async (req, res) => {
         return res.status(400).json({ message: "Invalid course ID" });
       }
 
-      const targetCourse = await Course.findById(course).select("createdBy");
+      const targetCourse = await Course.findOne({
+        _id: course,
+        isDeleted: { $ne: true },
+      }).select("createdBy");
       if (!targetCourse) {
         return res.status(404).json({ message: "Course not found" });
       }
@@ -100,10 +103,10 @@ const getNotifications = async (req, res) => {
 
     const notifications = await Notification.find(filter)
       .populate("createdBy", "name role")
-      .populate("course", "title")
+      .populate("course", "title isDeleted")
       .sort({ createdAt: -1 });
 
-    res.json(notifications);
+    res.json(notifications.filter((n) => !n.course || !n.course.isDeleted));
   } catch {
     res.status(500).json({ message: "Failed to load announcements" });
   }

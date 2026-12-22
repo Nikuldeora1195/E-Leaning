@@ -1,10 +1,16 @@
 import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { getCourseById, updateCourse } from "../../api/teacherCourseApi";
+import {
+  getCourseById,
+  togglePublishCourse,
+  updateCourse,
+} from "../../api/teacherCourseApi";
 import toast from "react-hot-toast";
 import TeacherLayout from "../../components/app/TeacherLayout";
+import usePageTitle from "../../utils/usePageTitle";
 
 const EditCourse = () => {
+  usePageTitle("Edit Course | LearnMax");
   const { id } = useParams();
   const navigate = useNavigate();
 
@@ -12,8 +18,11 @@ const EditCourse = () => {
     title: "",
     description: "",
   });
+  const [isPublished, setIsPublished] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [toggling, setToggling] = useState(false);
+  const [loadError, setLoadError] = useState("");
 
   useEffect(() => {
     getCourseById(id)
@@ -22,13 +31,36 @@ const EditCourse = () => {
           title: res.data.title,
           description: res.data.description,
         });
+        setIsPublished(Boolean(res.data.isPublished));
+        setLoadError("");
         setLoading(false);
       })
-      .catch(() => {
-        toast.error("Failed to load course");
+      .catch((err) => {
+        const message = err.response?.data?.message || "Failed to load course";
+        setLoadError(message);
+        toast.error(message);
         setLoading(false);
       });
   }, [id]);
+
+  const handleTogglePublish = async () => {
+    setToggling(true);
+    const toastId = toast.loading(
+      isPublished ? "Unpublishing..." : "Publishing..."
+    );
+    try {
+      const res = await togglePublishCourse(id);
+      setIsPublished(res.data.isPublished);
+      toast.success(res.data.message, { id: toastId });
+    } catch (err) {
+      toast.error(
+        err.response?.data?.message || "Failed to update publish status",
+        { id: toastId }
+      );
+    } finally {
+      setToggling(false);
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -39,8 +71,10 @@ const EditCourse = () => {
       await updateCourse(id, form);
       toast.success("Course updated successfully", { id: toastId });
       navigate("/teacher/courses");
-    } catch {
-      toast.error("Failed to update course", { id: toastId });
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Failed to update course", {
+        id: toastId,
+      });
     } finally {
       setSaving(false);
     }
@@ -48,9 +82,31 @@ const EditCourse = () => {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#f8f7fb] flex items-center justify-center">
-        <div className="h-12 w-12 animate-spin rounded-full border-4 border-[#e7e0fb] border-t-[#6d28d9]"></div>
-      </div>
+      <TeacherLayout title="">
+        <div className="flex h-64 items-center justify-center">
+          <div className="h-12 w-12 animate-spin rounded-full border-4 border-[#e7e0fb] border-t-[#6d28d9]"></div>
+        </div>
+      </TeacherLayout>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <TeacherLayout title="">
+        <div className="mx-auto max-w-2xl rounded-[28px] border border-[#f5d0d0] bg-white p-10 text-center shadow-sm">
+          <h1 className="text-2xl font-semibold text-[#1f1637]">
+            Course Unavailable
+          </h1>
+          <p className="mt-2 text-sm text-[#6b6680]">{loadError}</p>
+          <button
+            type="button"
+            onClick={() => navigate("/teacher/courses")}
+            className="mt-6 rounded-full bg-[#6d28d9] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#5b21b6]"
+          >
+            Back to Courses
+          </button>
+        </div>
+      </TeacherLayout>
     );
   }
 
@@ -152,6 +208,13 @@ const EditCourse = () => {
                 </button>
                 <button
                   type="button"
+                  onClick={() => navigate(`/courses/${id}`)}
+                  className="w-full rounded-full border border-[#d9cff6] px-5 py-3 text-sm font-semibold text-[#6d28d9] transition hover:bg-[#f7f3ff]"
+                >
+                  Preview Course Details
+                </button>
+                <button
+                  type="button"
                   onClick={() => navigate(`/courses/${id}/add-section`)}
                   className="w-full rounded-full border border-[#d9cff6] px-5 py-3 text-sm font-semibold text-[#6d28d9] transition hover:bg-[#f7f3ff]"
                 >
@@ -162,7 +225,23 @@ const EditCourse = () => {
                   onClick={() => navigate(`/teacher/course/${id}/quiz/create`)}
                   className="w-full rounded-full border border-[#d9cff6] px-5 py-3 text-sm font-semibold text-[#6d28d9] transition hover:bg-[#f7f3ff]"
                 >
-                  Create Quiz
+                  Manage Quiz
+                </button>
+                <button
+                  type="button"
+                  disabled={toggling}
+                  onClick={handleTogglePublish}
+                  className={`w-full rounded-full px-5 py-3 text-sm font-semibold transition disabled:opacity-60 ${
+                    isPublished
+                      ? "border border-[#f3d19e] bg-[#fffaf0] text-[#b54708] hover:bg-[#fef3c7]"
+                      : "border border-[#cde8d7] bg-[#f4fcf6] text-[#18794e] hover:bg-[#e8fbef]"
+                  }`}
+                >
+                  {toggling
+                    ? "Updating..."
+                    : isPublished
+                    ? "Unpublish Course"
+                    : "Publish Course"}
                 </button>
               </div>
             </div>

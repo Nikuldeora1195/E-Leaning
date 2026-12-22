@@ -1,14 +1,19 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { AuthContext } from "../../context/AuthContext";
 import usePageTitle from "../../utils/usePageTitle";
 import { getMyEnrollments } from "../../api/enrollmentApi";
-import { generateCertificate } from "../../api/certificateApi";
+import {
+  generateCertificate,
+  getCertificateByEnrollment,
+} from "../../api/certificateApi";
 
 const Certificate = () => {
   usePageTitle("Course Certificate | LearnMax");
 
-  const { courseTitle } = useParams();
-  const decodedTitle = decodeURIComponent(courseTitle || "");
+  const { user } = useContext(AuthContext);
+  const { enrollmentId, courseTitle } = useParams();
+  const decodedTitle = courseTitle ? decodeURIComponent(courseTitle) : "";
 
   const [loading, setLoading] = useState(true);
   const [certificate, setCertificate] = useState(null);
@@ -17,12 +22,24 @@ const Certificate = () => {
   useEffect(() => {
     let active = true;
 
-    const verify = async () => {
+    const loadCertificate = async () => {
       try {
         setLoading(true);
         setError("");
         setCertificate(null);
 
+        if (enrollmentId) {
+          if (user?.role === "admin") {
+            const res = await getCertificateByEnrollment(enrollmentId);
+            if (active) setCertificate(res.data.certificate);
+          } else {
+            const res = await generateCertificate(enrollmentId);
+            if (active) setCertificate(res.data.certificate);
+          }
+          return;
+        }
+
+        // Legacy route fallback: resolve strictly via verified completed enrollment
         const enrollmentsRes = await getMyEnrollments();
         const completedEnrollment = (enrollmentsRes.data || []).find(
           (item) =>
@@ -50,7 +67,7 @@ const Certificate = () => {
         if (active) {
           setError(
             err.response?.data?.message ||
-              "Unable to verify certificate eligibility right now."
+              "Unable to load certificate right now."
           );
         }
       } finally {
@@ -58,12 +75,12 @@ const Certificate = () => {
       }
     };
 
-    verify();
+    loadCertificate();
 
     return () => {
       active = false;
     };
-  }, [decodedTitle]);
+  }, [enrollmentId, decodedTitle, user?.role]);
 
   if (loading) {
     return (
@@ -89,10 +106,12 @@ const Certificate = () => {
           </p>
           <div className="mt-8 flex justify-center gap-3">
             <Link
-              to="/my-courses"
+              to={user?.role === "admin" ? "/admin/dashboard" : "/my-courses"}
               className="rounded-full bg-[#6d28d9] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#5b21b6]"
             >
-              Back to My Learning
+              {user?.role === "admin"
+                ? "Back to Admin Dashboard"
+                : "Back to My Learning"}
             </Link>
           </div>
         </div>
@@ -100,62 +119,107 @@ const Certificate = () => {
     );
   }
 
+  const verifyUrl = `${window.location.origin}/certificates/verify/${certificate.verificationCode}`;
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#f8f7fb] px-4 py-10">
-      <div className="w-full max-w-4xl rounded-[32px] border border-[#ddd6f3] bg-white p-8 shadow-sm sm:p-12">
-        <div className="rounded-[28px] border-2 border-[#6d28d9] px-6 py-10 text-center">
-          <span className="inline-flex rounded-full bg-[#f4f0ff] px-4 py-1 text-sm font-medium text-[#6d28d9]">
-            Verified Completion Record
-          </span>
+    <div className="flex min-h-screen items-center justify-center bg-[#f8f7fb] px-4 py-10 print:min-h-0 print:bg-white print:p-0">
+      <div className="w-full max-w-4xl space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
+          <Link
+            to={user?.role === "admin" ? "/admin/dashboard" : "/my-courses"}
+            className="rounded-full border border-[#d9cff6] bg-white px-5 py-2.5 text-sm font-semibold text-[#6d28d9] transition hover:bg-[#f7f3ff]"
+          >
+            Back
+          </Link>
+          <div className="flex flex-wrap gap-3">
+            <Link
+              to={`/certificates/verify/${certificate.verificationCode}`}
+              className="rounded-full border border-[#d9cff6] bg-white px-5 py-2.5 text-sm font-semibold text-[#6d28d9] transition hover:bg-[#f7f3ff]"
+            >
+              Public Verification Page
+            </Link>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="rounded-full bg-[#6d28d9] px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-[#5b21b6]"
+            >
+              Download PDF / Print
+            </button>
+          </div>
+        </div>
 
-          <h1 className="mt-6 text-4xl font-semibold text-[#1f1637]">
-            LearnMax Certificate
-          </h1>
-
-          <p className="mt-8 text-lg text-[#6b6680]">This certifies that</p>
-
-          <h2 className="mt-4 text-3xl font-semibold text-[#1f1637]">
-            {certificate.student}
-          </h2>
-
-          <p className="mt-8 text-lg text-[#6b6680]">
-            has successfully completed the course
-          </p>
-
-          <h3 className="mt-4 text-2xl font-semibold text-[#6d28d9]">
-            {certificate.course}
-          </h3>
-
-          <div className="mt-12 grid gap-6 text-sm text-[#6b6680] sm:grid-cols-2">
-            <div className="rounded-2xl bg-[#faf8ff] p-4 text-left">
-              <p className="text-xs uppercase tracking-wide text-[#8c84a3]">
-                Issued By
-              </p>
-              <p className="mt-2 font-medium text-[#1f1637]">LearnMax</p>
+        <div className="rounded-[32px] border border-[#ddd6f3] bg-white p-8 shadow-sm sm:p-12 print:rounded-none print:border-0 print:shadow-none">
+          <div className="rounded-[28px] border-2 border-[#6d28d9] px-6 py-10 text-center sm:px-10">
+            <div className="flex items-center justify-center gap-3">
+              <img
+                src="/learnmax.png"
+                alt="LearnMax logo"
+                className="h-11 w-11 rounded-2xl object-cover"
+              />
+              <span className="text-xl font-semibold text-[#1f1637]">
+                LearnMax
+              </span>
             </div>
-            <div className="rounded-2xl bg-[#faf8ff] p-4 text-left">
-              <p className="text-xs uppercase tracking-wide text-[#8c84a3]">
-                Date Completed
-              </p>
-              <p className="mt-2 font-medium text-[#1f1637]">
-                {certificate.completedAt
-                  ? new Date(certificate.completedAt).toLocaleDateString()
-                  : new Date(certificate.issuedAt).toLocaleDateString()}
+
+            <span className="mt-6 inline-flex rounded-full bg-[#f4f0ff] px-4 py-1 text-sm font-medium text-[#6d28d9]">
+              Verified Certificate of Completion
+            </span>
+
+            <p className="mt-8 text-base text-[#6b6680]">This certifies that</p>
+
+            <h1 className="mt-3 text-3xl font-semibold text-[#1f1637] sm:text-4xl">
+              {certificate.student}
+            </h1>
+
+            <p className="mt-6 text-base text-[#6b6680]">
+              has successfully completed the course
+            </p>
+
+            <h2 className="mt-3 text-2xl font-semibold text-[#6d28d9] sm:text-3xl">
+              {certificate.course}
+            </h2>
+
+            <div className="mt-10 grid gap-4 text-sm text-[#6b6680] sm:grid-cols-3">
+              <div className="rounded-2xl bg-[#faf8ff] p-4 text-left">
+                <p className="text-xs uppercase tracking-wide text-[#8c84a3]">
+                  Instructor
+                </p>
+                <p className="mt-2 font-medium text-[#1f1637]">
+                  {certificate.instructor || "Instructor"}
+                </p>
+              </div>
+              <div className="rounded-2xl bg-[#faf8ff] p-4 text-left">
+                <p className="text-xs uppercase tracking-wide text-[#8c84a3]">
+                  Completed On
+                </p>
+                <p className="mt-2 font-medium text-[#1f1637]">
+                  {new Date(certificate.completedAt).toLocaleDateString()}
+                </p>
+              </div>
+              <div className="rounded-2xl bg-[#faf8ff] p-4 text-left">
+                <p className="text-xs uppercase tracking-wide text-[#8c84a3]">
+                  Issued On
+                </p>
+                <p className="mt-2 font-medium text-[#1f1637]">
+                  {new Date(certificate.issuedAt).toLocaleDateString()}
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-8 rounded-2xl border border-[#ece8f7] bg-[#fcfbff] px-5 py-4 text-left sm:flex sm:items-center sm:justify-between">
+              <div>
+                <p className="text-xs uppercase tracking-wide text-[#8c84a3]">
+                  Verification Code
+                </p>
+                <p className="mt-1 font-mono text-sm font-semibold text-[#1f1637]">
+                  {certificate.verificationCode}
+                </p>
+              </div>
+              <p className="mt-2 break-all text-xs text-[#7a7392] sm:mt-0 sm:max-w-xs sm:text-right">
+                Verify at: {verifyUrl}
               </p>
             </div>
           </div>
-
-          <p className="mt-6 text-xs text-[#7a7392]">
-            Completion verified against enrollment {certificate.enrollmentId}. Full
-            signed certificate export will be added in the next phase.
-          </p>
-
-          <button
-            onClick={() => window.print()}
-            className="mt-8 rounded-full bg-[#6d28d9] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#5b21b6]"
-          >
-            Print or Save as PDF
-          </button>
         </div>
       </div>
     </div>

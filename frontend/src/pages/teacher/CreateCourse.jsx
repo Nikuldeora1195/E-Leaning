@@ -1,17 +1,28 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { createCourse } from "../../api/teacherCourseApi";
 import toast from "react-hot-toast";
 import TeacherLayout from "../../components/app/TeacherLayout";
+import usePageTitle from "../../utils/usePageTitle";
 
 const CreateCourse = () => {
+  usePageTitle("Create Course | LearnMax");
   const navigate = useNavigate();
+  const redirectTimerRef = useRef(null);
 
   const [form, setForm] = useState({
     title: "",
     description: "",
   });
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current) {
+        clearTimeout(redirectTimerRef.current);
+      }
+    };
+  }, []);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -24,9 +35,9 @@ const CreateCourse = () => {
       setForm({ title: "", description: "" });
 
       if (response.data?.course?._id) {
-        setTimeout(() => {
+        redirectTimerRef.current = setTimeout(() => {
           navigate(`/teacher/courses/${response.data.course._id}/edit`);
-        }, 800);
+        }, 600);
       }
     } catch (error) {
       console.error("Failed to create course:", error);

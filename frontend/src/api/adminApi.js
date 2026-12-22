@@ -12,6 +12,12 @@ export const getAdminCourses = () => {
   return axiosInstance.get("/admin/courses");
 };
 
+export const toggleAdminCoursePublish = (courseId, isPublished) => {
+  return axiosInstance.patch(`/admin/courses/${courseId}/publish`, {
+    isPublished,
+  });
+};
+
 export const deleteAdminCourse = (courseId) => {
   return axiosInstance.delete(`/admin/courses/${courseId}`);
 };

@@ -1,7 +1,7 @@
 import axiosInstance from "./axiosInstance";
 
 export const getPublishedCourses = (search = "") => {
-  return axiosInstance.get(`/courses?search=${search}`);
+  return axiosInstance.get(`/courses?search=${encodeURIComponent(search)}`);
 };
 
 export const enrollCourse = (courseId) => {
@@ -17,7 +17,11 @@ export const getTeacherCourses = () => {
 };
 
 export const togglePublishCourse = (courseId) => {
-  return axiosInstance.patch(`/courses/${courseId}/publish`);
+  return axiosInstance.patch(`/courses/${courseId}/toggle`);
+};
+
+export const deleteCourse = (courseId) => {
+  return axiosInstance.delete(`/courses/${courseId}`);
 };
 
 export const completeLesson = (lessonId) => {

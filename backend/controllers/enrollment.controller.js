@@ -50,7 +50,10 @@ const completeLesson = async (req, res) => {
       return res.status(404).json({ message: "Section not found" });
     }
 
-    const course = await Course.findById(section.course).select("isPublished");
+    const course = await Course.findOne({
+      _id: section.course,
+      isDeleted: { $ne: true },
+    }).select("isPublished");
     if (!course || !course.isPublished) {
       return res.status(404).json({ message: "Course not available" });
     }
@@ -93,6 +96,7 @@ const enrollInCourse = async (req, res) => {
     const course = await Course.findOne({
       _id: courseId,
       isPublished: true,
+      isDeleted: { $ne: true },
     });
 
     if (!course) {
@@ -124,24 +128,19 @@ const getMyCourses = async (req, res) => {
   try {
     const enrollments = await Enrollment.find({
       student: req.user.id,
-    }).populate("course", "title description");
+    }).populate("course", "title description isPublished isDeleted");
 
     const validEnrollments = [];
-    const orphanEnrollmentIds = [];
 
     for (const enrollment of enrollments) {
-      if (!enrollment.course) {
-        orphanEnrollmentIds.push(enrollment._id);
+      // Skip archived/deleted courses without destroying historical enrollments or certificates.
+      if (!enrollment.course || enrollment.course.isDeleted) {
         continue;
       }
 
       await recalculateEnrollmentProgress(enrollment, enrollment.course._id);
       await enrollment.save();
       validEnrollments.push(enrollment);
-    }
-
-    if (orphanEnrollmentIds.length > 0) {
-      await Enrollment.deleteMany({ _id: { $in: orphanEnrollmentIds } });
     }
 
     res.json(validEnrollments);

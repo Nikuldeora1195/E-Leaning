@@ -1,11 +1,9 @@
 const Course = require("../models/Course");
 const Enrollment = require("../models/Enrollment");
 const Review = require("../models/Review");
+const { softDeleteCourse } = require("../services/courseDeletion.service");
 const { isValidObjectId } = require("../utils/validation");
 
-// ===============================
-// CREATE COURSE (TEACHER)
-// ===============================
 const createCourse = async (req, res) => {
   try {
     const { title, description } = req.body || {};
@@ -35,14 +33,11 @@ const createCourse = async (req, res) => {
   }
 };
 
-// ===============================
-// GET ALL PUBLISHED COURSES
-// ===============================
 const getCourses = async (req, res) => {
   try {
     const { search } = req.query;
 
-    const filter = { isPublished: true };
+    const filter = { isPublished: true, isDeleted: { $ne: true } };
 
     if (typeof search === "string" && search.trim()) {
       const escaped = search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -52,10 +47,9 @@ const getCourses = async (req, res) => {
       ];
     }
 
-    const courses = await Course.find(filter).populate(
-      "createdBy",
-      "name email"
-    );
+    const courses = await Course.find(filter)
+      .populate("createdBy", "name email")
+      .sort({ createdAt: -1 });
 
     res.json(courses);
   } catch {
@@ -63,9 +57,6 @@ const getCourses = async (req, res) => {
   }
 };
 
-// ===============================
-// PUBLISH COURSE (OWNER TEACHER)
-// ===============================
 const publishCourse = async (req, res) => {
   try {
     const { id } = req.params;
@@ -73,7 +64,7 @@ const publishCourse = async (req, res) => {
       return res.status(400).json({ message: "Invalid course ID" });
     }
 
-    const course = await Course.findById(id);
+    const course = await Course.findOne({ _id: id, isDeleted: { $ne: true } });
 
     if (!course) {
       return res.status(404).json({ message: "Course not found" });
@@ -88,15 +79,12 @@ const publishCourse = async (req, res) => {
     course.isPublished = true;
     await course.save();
 
-    res.json({ message: "Course published successfully" });
+    res.json({ message: "Course published successfully", isPublished: true });
   } catch {
     res.status(500).json({ message: "Failed to publish course" });
   }
 };
 
-// ===============================
-// GET STUDENTS OF COURSE (OWNER TEACHER OR ADMIN READ-ONLY)
-// ===============================
 const getCourseStudents = async (req, res) => {
   try {
     const { courseId } = req.params;
@@ -104,7 +92,10 @@ const getCourseStudents = async (req, res) => {
       return res.status(400).json({ message: "Invalid course ID" });
     }
 
-    const course = await Course.findById(courseId);
+    const course = await Course.findOne({
+      _id: courseId,
+      isDeleted: { $ne: true },
+    });
 
     if (!course) {
       return res.status(404).json({ message: "Course not found" });
@@ -129,14 +120,12 @@ const getCourseStudents = async (req, res) => {
   }
 };
 
-// ===============================
-// TEACHER: MY COURSES
-// ===============================
 const getMyCourses = async (req, res) => {
   try {
     const courses = await Course.find({
       createdBy: req.user.id,
-    });
+      isDeleted: { $ne: true },
+    }).sort({ createdAt: -1 });
 
     res.json(courses);
   } catch {
@@ -146,7 +135,6 @@ const getMyCourses = async (req, res) => {
   }
 };
 
-// Edit course (Owner Teacher only)
 const updateCourse = async (req, res) => {
   try {
     const { id } = req.params;
@@ -156,7 +144,7 @@ const updateCourse = async (req, res) => {
 
     const { title, description } = req.body || {};
 
-    const course = await Course.findById(id);
+    const course = await Course.findOne({ _id: id, isDeleted: { $ne: true } });
 
     if (!course) {
       return res.status(404).json({ message: "Course not found" });
@@ -203,7 +191,7 @@ const togglePublish = async (req, res) => {
       return res.status(400).json({ message: "Invalid course ID" });
     }
 
-    const course = await Course.findById(id);
+    const course = await Course.findOne({ _id: id, isDeleted: { $ne: true } });
 
     if (!course) {
       return res.status(404).json({ message: "Course not found" });
@@ -225,6 +213,35 @@ const togglePublish = async (req, res) => {
   }
 };
 
+const deleteCourse = async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!isValidObjectId(id)) {
+      return res.status(400).json({ message: "Invalid course ID" });
+    }
+
+    const course = await Course.findOne({ _id: id, isDeleted: { $ne: true } });
+    if (!course) {
+      return res.status(404).json({ message: "Course not found" });
+    }
+
+    if (course.createdBy.toString() !== req.user.id) {
+      return res
+        .status(403)
+        .json({ message: "Not allowed to delete this course" });
+    }
+
+    await softDeleteCourse(id, req.user.id);
+
+    res.json({
+      message:
+        "Course archived safely. Existing enrollments and issued certificates are preserved.",
+    });
+  } catch {
+    res.status(500).json({ message: "Failed to delete course" });
+  }
+};
+
 const getCourseById = async (req, res) => {
   try {
     const { id } = req.params;
@@ -232,10 +249,10 @@ const getCourseById = async (req, res) => {
       return res.status(400).json({ message: "Invalid course ID" });
     }
 
-    const course = await Course.findById(id).populate(
-      "createdBy",
-      "name email"
-    );
+    const course = await Course.findOne({
+      _id: id,
+      isDeleted: { $ne: true },
+    }).populate("createdBy", "name email");
 
     if (!course) {
       return res.status(404).json({ message: "Course not found" });
@@ -256,7 +273,10 @@ const getCourseById = async (req, res) => {
 
 const getTeacherAnalytics = async (req, res) => {
   try {
-    const courses = await Course.find({ createdBy: req.user.id }).lean();
+    const courses = await Course.find({
+      createdBy: req.user.id,
+      isDeleted: { $ne: true },
+    }).lean();
     const courseIds = courses.map((course) => course._id);
 
     const enrollments = await Enrollment.find({
@@ -351,6 +371,7 @@ module.exports = {
   getCourseStudents,
   getMyCourses,
   togglePublish,
+  deleteCourse,
   getCourseById,
   getTeacherAnalytics,
   updateCourse,

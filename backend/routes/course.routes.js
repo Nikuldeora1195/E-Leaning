@@ -10,6 +10,7 @@ const {
   getCourseStudents,
   getMyCourses,
   togglePublish,
+  deleteCourse,
   getCourseById,
   getTeacherAnalytics,
   updateCourse,
@@ -60,5 +61,8 @@ router.put("/:id", protect, authorizeRoles("teacher"), updateCourse);
 
 // Toggle publish status (Teacher owner)
 router.patch("/:id/toggle", protect, authorizeRoles("teacher"), togglePublish);
+
+// Archive/soft-delete course (Teacher owner)
+router.delete("/:id", protect, authorizeRoles("teacher"), deleteCourse);
 
 module.exports = router;

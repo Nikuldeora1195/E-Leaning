@@ -1,27 +1,29 @@
 import axiosInstance from "./axiosInstance";
 
-// Teacher creates course
 export const createCourse = (data) => {
   return axiosInstance.post("/courses", data);
 };
 
-// Teacher gets own courses
 export const getMyCourses = () => {
   return axiosInstance.get("/courses/my");
 };
 
-// Publish course
 export const publishCourse = (id) => {
   return axiosInstance.put(`/courses/${id}/publish`);
 };
 
+export const togglePublishCourse = (id) => {
+  return axiosInstance.patch(`/courses/${id}/toggle`);
+};
 
-// Get single course (teacher)
+export const deleteCourse = (id) => {
+  return axiosInstance.delete(`/courses/${id}`);
+};
+
 export const getCourseById = (id) => {
   return axiosInstance.get(`/courses/${id}`);
 };
 
-// Update course
 export const updateCourse = (id, data) => {
   return axiosInstance.put(`/courses/${id}`, data);
 };

@@ -11,9 +11,10 @@ const getCourseReviews = async (req, res) => {
       return res.status(400).json({ message: "Invalid course ID" });
     }
 
-    const course = await Course.findById(courseId).select(
-      "createdBy isPublished"
-    );
+    const course = await Course.findOne({
+      _id: courseId,
+      isDeleted: { $ne: true },
+    }).select("createdBy isPublished");
     if (!course) {
       return res.status(404).json({ message: "Course not found" });
     }
@@ -57,7 +58,10 @@ const upsertCourseReview = async (req, res) => {
       return res.status(400).json({ message: "Invalid course ID" });
     }
 
-    const course = await Course.findById(courseId).select("isPublished");
+    const course = await Course.findOne({
+      _id: courseId,
+      isDeleted: { $ne: true },
+    }).select("isPublished");
     if (!course || !course.isPublished) {
       return res.status(404).json({ message: "Course not found" });
     }

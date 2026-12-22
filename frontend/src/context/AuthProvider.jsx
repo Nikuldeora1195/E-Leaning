@@ -1,49 +1,101 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { AuthContext } from "./AuthContext";
 import { jwtDecode } from "jwt-decode";
+import { getMyProfile } from "../api/userApi";
 
-export const AuthProvider = ({ children }) => {
-  const getValidUserFromToken = () => {
-    const token = localStorage.getItem("token");
+const normalizeUser = (rawUser) => {
+  if (!rawUser) return null;
+  const resolvedId = rawUser.id || rawUser._id || null;
+  return {
+    ...rawUser,
+    id: resolvedId,
+    _id: resolvedId,
+    teacherRequestStatus: rawUser.teacherRequestStatus || "none",
+  };
+};
 
-    if (!token) return null;
+const getValidUserFromToken = () => {
+  const token = localStorage.getItem("token");
+  if (!token) return null;
 
-    try {
-      const decoded = jwtDecode(token);
-      const isExpired = decoded.exp && decoded.exp * 1000 < Date.now();
+  try {
+    const decoded = jwtDecode(token);
+    const isExpired = decoded.exp && decoded.exp * 1000 < Date.now();
 
-      if (isExpired) {
-        localStorage.removeItem("token");
-        return null;
-      }
-
-      return decoded;
-    } catch {
+    if (isExpired) {
       localStorage.removeItem("token");
       return null;
     }
-  };
 
-  const [user, setUser] = useState(getValidUserFromToken);
-  const loading = false;
+    return normalizeUser(decoded);
+  } catch {
+    localStorage.removeItem("token");
+    return null;
+  }
+};
 
-  const login = (userData, token) => {
-    localStorage.setItem("token", token);
-    setUser(userData);
-  };
+export const AuthProvider = ({ children }) => {
+  const [user, setUser] = useState(() => getValidUserFromToken());
+  const [loading, setLoading] = useState(() =>
+    Boolean(localStorage.getItem("token"))
+  );
 
-  const updateUser = (userData) => {
-    setUser(userData);
-  };
-
-  const logout = (reason) => {
+  const logout = useCallback((reason) => {
     localStorage.removeItem("token");
     setUser(null);
 
     if (reason) {
       sessionStorage.setItem("authMessage", reason);
     }
-  };
+  }, []);
+
+  const refreshUser = useCallback(async () => {
+    const token = localStorage.getItem("token");
+    if (!token) {
+      setUser(null);
+      setLoading(false);
+      return null;
+    }
+
+    try {
+      const res = await getMyProfile();
+      const freshUser = normalizeUser(res.data);
+      setUser(freshUser);
+      return freshUser;
+    } catch (error) {
+      const status = error.response?.status;
+      if (status === 401 || status === 403) {
+        const message =
+          error.response?.data?.message ||
+          "Your session expired. Please sign in again.";
+        logout(message);
+        if (window.location.pathname !== "/login") {
+          window.location.href = "/login";
+        }
+      }
+      return null;
+    } finally {
+      setLoading(false);
+    }
+  }, [logout]);
+
+  useEffect(() => {
+    if (localStorage.getItem("token")) {
+      refreshUser();
+    } else {
+      setLoading(false);
+    }
+  }, [refreshUser]);
+
+  const login = useCallback((userData, token) => {
+    localStorage.setItem("token", token);
+    setUser(normalizeUser(userData));
+    setLoading(false);
+  }, []);
+
+  const updateUser = useCallback((userData) => {
+    setUser((prev) => normalizeUser({ ...prev, ...userData }));
+  }, []);
 
   useEffect(() => {
     const handleUnauthorized = () => {
@@ -58,7 +110,11 @@ export const AuthProvider = ({ children }) => {
     };
 
     const handleStorageChange = () => {
-      setUser(getValidUserFromToken());
+      const nextUser = getValidUserFromToken();
+      setUser(nextUser);
+      if (nextUser) {
+        refreshUser();
+      }
     };
 
     window.addEventListener("auth:unauthorized", handleUnauthorized);
@@ -68,10 +124,12 @@ export const AuthProvider = ({ children }) => {
       window.removeEventListener("auth:unauthorized", handleUnauthorized);
       window.removeEventListener("storage", handleStorageChange);
     };
-  }, []);
+  }, [logout, refreshUser]);
 
   return (
-    <AuthContext.Provider value={{ user, login, logout, updateUser, loading }}>
+    <AuthContext.Provider
+      value={{ user, login, logout, updateUser, refreshUser, loading }}
+    >
       {children}
     </AuthContext.Provider>
   );

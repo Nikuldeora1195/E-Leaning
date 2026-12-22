@@ -1,16 +1,19 @@
-import { useEffect, useState, useContext } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useCallback, useEffect, useState, useContext } from "react";
+import { useParams, useNavigate, Link } from "react-router-dom";
 import { AuthContext } from "../../context/AuthContext";
 import StudentLayout from "../../components/app/StudentLayout";
 import TeacherLayout from "../../components/app/TeacherLayout";
+import AdminLayout from "../../components/app/AdminLayout";
 import toast from "react-hot-toast";
 import { getCourseById } from "../../api/courseDetailApi";
 import { enrollInCourse, getMyEnrollments } from "../../api/enrollmentApi";
 import { getCourseStudents } from "../../api/courseStudentsApi";
 import { getCourseReviews, saveCourseReview } from "../../api/reviewApi";
 import CourseReviewsSection from "./CourseReviewsSection";
+import usePageTitle from "../../utils/usePageTitle";
 
 const CourseDetail = () => {
+  usePageTitle("Course Details | LearnMax");
   const { id } = useParams();
   const navigate = useNavigate();
   const { user } = useContext(AuthContext);
@@ -18,8 +21,8 @@ const CourseDetail = () => {
   const [course, setCourse] = useState(null);
   const [students, setStudents] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [enrolled, setEnrolled] = useState(false);
-  const [canReview, setCanReview] = useState(false);
+  const [error, setError] = useState("");
+  const [enrollment, setEnrollment] = useState(null);
   const [enrolling, setEnrolling] = useState(false);
   const [savingReview, setSavingReview] = useState(false);
   const [reviewsData, setReviewsData] = useState({
@@ -32,63 +35,83 @@ const CourseDetail = () => {
     comment: "",
   });
 
-  useEffect(() => {
-    const loadData = async () => {
-      try {
-        const [courseRes, reviewsRes] = await Promise.all([
-          getCourseById(id),
-          getCourseReviews(id),
-        ]);
+  const userId = user?.id || user?._id;
+  const enrolled = Boolean(enrollment);
+  const canReview = Boolean(enrollment?.isCompleted);
+  const isOwnerTeacher =
+    user?.role === "teacher" &&
+    course?.createdBy?._id &&
+    course.createdBy._id === userId;
 
-        setCourse(courseRes.data);
-        setReviewsData(reviewsRes.data);
+  const loadData = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError("");
 
-        if (user?.role === "student") {
-          const enrollRes = await getMyEnrollments();
-          const currentEnrollment = enrollRes.data.find(
-            (item) => item.course && item.course._id === id
-          );
-          setEnrolled(Boolean(currentEnrollment));
-          setCanReview(Boolean(currentEnrollment?.isCompleted));
+      const [courseRes, reviewsRes] = await Promise.all([
+        getCourseById(id),
+        getCourseReviews(id),
+      ]);
 
-          const myReview = reviewsRes.data.reviews.find(
-            (review) => review.student?._id === user?._id
-          );
+      setCourse(courseRes.data);
+      setReviewsData(reviewsRes.data);
 
-          if (myReview) {
-            setReviewForm({
-              rating: myReview.rating,
-              comment: myReview.comment || "",
-            });
-          }
+      if (user?.role === "student") {
+        const enrollRes = await getMyEnrollments();
+        const currentEnrollment = (enrollRes.data || []).find(
+          (item) => item.course && item.course._id === id
+        );
+        setEnrollment(currentEnrollment || null);
+
+        const myReview = (reviewsRes.data?.reviews || []).find(
+          (review) => review.student?._id === userId
+        );
+
+        if (myReview) {
+          setReviewForm({
+            rating: myReview.rating,
+            comment: myReview.comment || "",
+          });
         }
-
-        if (user?.role === "teacher") {
-          const studentRes = await getCourseStudents(id);
-          setStudents(studentRes.data);
-        }
-      } catch (error) {
-        console.error("Failed to load data", error);
-      } finally {
-        setLoading(false);
       }
-    };
 
+      if (
+        user?.role === "admin" ||
+        (user?.role === "teacher" && courseRes.data?.createdBy?._id === userId)
+      ) {
+        const studentRes = await getCourseStudents(id).catch(() => ({
+          data: [],
+        }));
+        setStudents(studentRes.data || []);
+      }
+    } catch (err) {
+      setCourse(null);
+      setError(
+        err.response?.data?.message ||
+          "Course could not be loaded or is not available."
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [id, user?.role, userId]);
+
+  useEffect(() => {
     loadData();
-  }, [id, user]);
+  }, [loadData]);
 
   const handleEnroll = async () => {
     setEnrolling(true);
     const toastId = toast.loading("Enrolling...");
 
     try {
-      await enrollInCourse(id);
-      setEnrolled(true);
+      const res = await enrollInCourse(id);
+      setEnrollment(res.data);
       toast.success("Enrolled successfully", { id: toastId });
-    } catch {
-      toast.error("Enrollment failed or you are already enrolled", {
-        id: toastId,
-      });
+    } catch (err) {
+      toast.error(
+        err.response?.data?.message || "Enrollment failed. Please try again.",
+        { id: toastId }
+      );
     } finally {
       setEnrolling(false);
     }
@@ -103,7 +126,9 @@ const CourseDetail = () => {
       const res = await saveCourseReview(id, reviewForm);
       const nextReviews = [
         res.data.review,
-        ...reviewsData.reviews.filter((review) => review._id !== res.data.review._id),
+        ...reviewsData.reviews.filter(
+          (review) => review._id !== res.data.review._id
+        ),
       ];
       const totalReviews = nextReviews.length;
       const averageRating =
@@ -123,8 +148,8 @@ const CourseDetail = () => {
       });
 
       toast.success("Review saved successfully", { id: toastId });
-    } catch (error) {
-      toast.error(error.response?.data?.message || "Failed to save review", {
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Failed to save review", {
         id: toastId,
       });
     } finally {
@@ -132,7 +157,12 @@ const CourseDetail = () => {
     }
   };
 
-  const Layout = user?.role === "teacher" ? TeacherLayout : StudentLayout;
+  const Layout =
+    user?.role === "admin"
+      ? AdminLayout
+      : user?.role === "teacher"
+      ? TeacherLayout
+      : StudentLayout;
 
   return (
     <Layout title="">
@@ -142,27 +172,97 @@ const CourseDetail = () => {
         </div>
       )}
 
+      {!loading && error && (
+        <div className="mx-auto max-w-2xl rounded-[28px] border border-[#f5d0d0] bg-white p-10 text-center shadow-sm">
+          <span className="inline-flex rounded-full bg-[#fff1f1] px-4 py-1 text-sm font-medium text-[#b42318]">
+            Unavailable
+          </span>
+          <h1 className="mt-4 text-2xl font-semibold text-[#1f1637]">
+            Course Not Found
+          </h1>
+          <p className="mt-2 text-sm text-[#6b6680]">{error}</p>
+          <div className="mt-6 flex justify-center gap-3">
+            <button
+              type="button"
+              onClick={loadData}
+              className="rounded-full border border-[#d9cff6] px-5 py-2.5 text-sm font-semibold text-[#6d28d9] hover:bg-[#f7f3ff]"
+            >
+              Retry
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate(-1)}
+              className="rounded-full bg-[#6d28d9] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#5b21b6]"
+            >
+              Go Back
+            </button>
+          </div>
+        </div>
+      )}
+
       {!loading && course && (
         <div className="max-w-5xl space-y-8">
           <section className="rounded-[28px] border border-[#ece8f7] bg-white px-6 py-8 shadow-sm sm:px-8">
-            <div className="space-y-3">
-              <span className="inline-flex rounded-full bg-[#f4f0ff] px-4 py-1 text-sm font-medium text-[#6d28d9]">
-                Course Details
-              </span>
-              <h1 className="text-3xl font-semibold text-[#1f1637]">
-                {course.title}
-              </h1>
-              <p className="text-base leading-7 text-[#6b6680]">
-                {course.description}
-              </p>
-              <div className="flex flex-wrap gap-3 text-sm text-[#7a7392]">
-                <span>Instructor: {course.createdBy?.email || "Instructor"}</span>
-                <span>•</span>
-                <span>
-                  {reviewsData.averageRating} / 5 rating from {reviewsData.totalReviews} review
-                  {reviewsData.totalReviews === 1 ? "" : "s"}
-                </span>
+            <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex rounded-full bg-[#f4f0ff] px-4 py-1 text-sm font-medium text-[#6d28d9]">
+                    Course Details
+                  </span>
+                  {(user?.role === "admin" || isOwnerTeacher) && (
+                    <span
+                      className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${
+                        course.isPublished
+                          ? "bg-[#e8fbef] text-[#18794e]"
+                          : "bg-[#fff4e8] text-[#b54708]"
+                      }`}
+                    >
+                      {course.isPublished ? "Published" : "Draft"}
+                    </span>
+                  )}
+                </div>
+                <h1 className="text-3xl font-semibold text-[#1f1637]">
+                  {course.title}
+                </h1>
+                <p className="text-base leading-7 text-[#6b6680]">
+                  {course.description}
+                </p>
+                <div className="flex flex-wrap gap-3 text-sm text-[#7a7392]">
+                  <span>
+                    Instructor: {course.createdBy?.name || "Instructor"}
+                    {course.createdBy?.email
+                      ? ` (${course.createdBy.email})`
+                      : ""}
+                  </span>
+                  <span>•</span>
+                  <span>
+                    {reviewsData.averageRating} / 5 rating from{" "}
+                    {reviewsData.totalReviews} review
+                    {reviewsData.totalReviews === 1 ? "" : "s"}
+                  </span>
+                </div>
               </div>
+
+              {(user?.role === "admin" || isOwnerTeacher) && (
+                <div className="flex flex-wrap gap-2">
+                  <Link
+                    to={`/courses/${course._id}/content`}
+                    className="rounded-full bg-[#6d28d9] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#5b21b6]"
+                  >
+                    {user?.role === "admin"
+                      ? "Inspect Content"
+                      : "Manage Content"}
+                  </Link>
+                  {isOwnerTeacher && (
+                    <Link
+                      to={`/teacher/courses/${course._id}/edit`}
+                      className="rounded-full border border-[#d9cff6] px-5 py-2.5 text-sm font-semibold text-[#6d28d9] hover:bg-[#f7f3ff]"
+                    >
+                      Edit Course
+                    </Link>
+                  )}
+                </div>
+              )}
             </div>
           </section>
 
@@ -178,6 +278,7 @@ const CourseDetail = () => {
                     You are not enrolled in this course yet.
                   </p>
                   <button
+                    type="button"
                     onClick={handleEnroll}
                     disabled={enrolling}
                     className={`rounded-full px-5 py-3 text-sm font-semibold text-white transition ${
@@ -192,18 +293,33 @@ const CourseDetail = () => {
               ) : (
                 <div className="mt-5 space-y-4">
                   <div className="rounded-2xl border border-[#d8f0df] bg-[#f4fcf6] px-4 py-3 text-sm font-medium text-[#18794e]">
-                    You are enrolled in this course.
+                    You are enrolled in this course ({enrollment.progress || 0}%
+                    complete).
                   </div>
                   <div className="flex flex-wrap gap-3">
                     <button
-                      onClick={() => navigate("/my-courses")}
+                      type="button"
+                      onClick={() => navigate(`/courses/${id}/content`)}
                       className="rounded-full bg-[#6d28d9] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#5b21b6]"
                     >
-                      Continue Learning
+                      {enrollment.isCompleted
+                        ? "Review Lessons"
+                        : "Continue Learning"}
                     </button>
+                    {enrollment.isCompleted && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          navigate(`/certificate/enrollment/${enrollment._id}`)
+                        }
+                        className="rounded-full border border-[#b7e0c3] bg-[#f4fcf6] px-5 py-3 text-sm font-semibold text-[#18794e] transition hover:bg-[#e8fbef]"
+                      >
+                        View Certificate
+                      </button>
+                    )}
                     {!canReview && (
                       <span className="inline-flex items-center rounded-full bg-[#faf8ff] px-4 py-3 text-sm text-[#6b6680]">
-                        Finish the course to unlock reviews.
+                        Finish all lessons to unlock reviews & certificate.
                       </span>
                     )}
                   </div>
@@ -212,10 +328,10 @@ const CourseDetail = () => {
             </section>
           )}
 
-          {user?.role === "teacher" && (
+          {(user?.role === "admin" || isOwnerTeacher) && (
             <section className="rounded-[28px] border border-[#ece8f7] bg-white p-6 shadow-sm">
               <h2 className="text-2xl font-semibold text-[#1f1637]">
-                Enrolled Students
+                Enrolled Students ({students.length})
               </h2>
 
               {students.length === 0 ? (
@@ -224,17 +340,22 @@ const CourseDetail = () => {
                 </p>
               ) : (
                 <div className="mt-5 space-y-3">
-                  {students.map((student) => (
+                  {students.map((item) => (
                     <div
-                      key={student._id}
-                      className="rounded-2xl bg-[#faf8ff] p-4"
+                      key={item._id}
+                      className="flex flex-col gap-2 rounded-2xl bg-[#faf8ff] p-4 sm:flex-row sm:items-center sm:justify-between"
                     >
-                      <p className="font-medium text-[#1f1637]">
-                        {student.student?.name || "Student"}
-                      </p>
-                      <p className="mt-1 text-sm text-[#6b6680]">
-                        {student.student?.email}
-                      </p>
+                      <div>
+                        <p className="font-medium text-[#1f1637]">
+                          {item.student?.name || "Student"}
+                        </p>
+                        <p className="mt-1 text-sm text-[#6b6680]">
+                          {item.student?.email}
+                        </p>
+                      </div>
+                      <span className="text-sm font-semibold text-[#6d28d9]">
+                        {item.progress || 0}% complete
+                      </span>
                     </div>
                   ))}
                 </div>

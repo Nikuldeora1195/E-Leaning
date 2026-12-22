@@ -64,7 +64,7 @@ const createSection = async (req, res) => {
       });
     }
 
-    const course = await Course.findById(courseId);
+    const course = await Course.findOne({ _id: courseId, isDeleted: { $ne: true } });
     if (!course) {
       return res.status(404).json({ message: "Course not found" });
     }
@@ -105,7 +105,7 @@ const createLesson = async (req, res) => {
     }
 
     const section = await Section.findById(sectionId).populate("course");
-    if (!section || !section.course) {
+    if (!section || !section.course || section.course.isDeleted) {
       return res.status(404).json({ message: "Section or parent course not found" });
     }
 
@@ -146,9 +146,10 @@ const getCourseContent = async (req, res) => {
       });
     }
 
-    const course = await Course.findById(courseId).select(
-      "createdBy isPublished"
-    );
+    const course = await Course.findOne({
+      _id: courseId,
+      isDeleted: { $ne: true },
+    }).select("createdBy isPublished");
     if (!course) {
       return res.status(404).json({ message: "Course not found" });
     }
@@ -288,7 +289,7 @@ const updateLesson = async (req, res) => {
       populate: { path: "course" },
     });
 
-    if (!lesson || !lesson.section || !lesson.section.course) {
+    if (!lesson || !lesson.section || !lesson.section.course || lesson.section.course.isDeleted) {
       return res.status(404).json({ message: "Lesson or parent course not found" });
     }
 
@@ -342,7 +343,7 @@ const deleteLesson = async (req, res) => {
       populate: { path: "course" },
     });
 
-    if (!lesson || !lesson.section || !lesson.section.course) {
+    if (!lesson || !lesson.section || !lesson.section.course || lesson.section.course.isDeleted) {
       return res.status(404).json({ message: "Lesson or parent course not found" });
     }
 

@@ -652,9 +652,10 @@ describe("LearnMax P0 Security & Authorization Regression Suite", () => {
     const validCert = await request(app)
       .post(`/api/certificates/${enrollmentA._id}`)
       .set("Authorization", `Bearer ${tokenA}`);
-    assert.equal(validCert.status, 200);
+    assert.ok(validCert.status === 200 || validCert.status === 201);
     assert.equal(validCert.body.certificate.verified, true);
-    assert.equal(validCert.body.certificate.certificateUrl, null);
+    assert.match(validCert.body.certificate.verificationCode, /^LMX-[A-F0-9]{8}-[A-F0-9]{8}$/);
+    assert.equal(validCert.body.certificate.certificateUrl, undefined);
   });
 
   it("announcements enforce course ownership and enrollment scoping", async () => {

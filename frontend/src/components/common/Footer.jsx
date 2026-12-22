@@ -1,10 +1,41 @@
+import { useContext } from "react";
 import { Link } from "react-router-dom";
+import { AuthContext } from "../../context/AuthContext";
 
 const Footer = () => {
   const currentYear = new Date().getFullYear();
+  const { user } = useContext(AuthContext);
+
+  const quickLinks =
+    user?.role === "admin"
+      ? [
+          { to: "/admin/dashboard", label: "Admin Dashboard" },
+          { to: "/admin/users", label: "Manage Users" },
+          { to: "/admin/courses", label: "Manage Courses" },
+          { to: "/announcements", label: "Announcements" },
+        ]
+      : user?.role === "teacher"
+      ? [
+          { to: "/teacher/dashboard", label: "Teacher Dashboard" },
+          { to: "/teacher/courses", label: "My Courses" },
+          { to: "/teacher/students", label: "Students" },
+          { to: "/announcements", label: "Announcements" },
+        ]
+      : user?.role === "student"
+      ? [
+          { to: "/dashboard", label: "Dashboard" },
+          { to: "/courses", label: "Browse Courses" },
+          { to: "/my-courses", label: "My Learning" },
+          { to: "/announcements", label: "Announcements" },
+        ]
+      : [
+          { to: "/login", label: "Login" },
+          { to: "/register", label: "Register" },
+          { to: "/certificates/verify", label: "Verify Certificate" },
+        ];
 
   return (
-    <footer className="mt-auto border-t border-[#ece8f7] bg-white">
+    <footer className="mt-auto border-t border-[#ece8f7] bg-white print:hidden">
       <div className="mx-auto max-w-7xl px-6 py-10">
         <div className="grid gap-8 md:grid-cols-3">
           <div className="space-y-3">
@@ -22,7 +53,8 @@ const Footer = () => {
               </div>
             </div>
             <p className="max-w-sm text-sm leading-6 text-[#6b6680]">
-              Learn, manage courses, and keep teaching and learning in one clean workspace.
+              Learn, manage courses, and keep teaching and learning in one clean
+              workspace.
             </p>
           </div>
 
@@ -31,29 +63,31 @@ const Footer = () => {
               Quick Links
             </h4>
             <div className="mt-4 flex flex-col gap-2 text-sm text-[#6b6680]">
-              <Link to="/courses" className="hover:text-[#6d28d9]">
-                Browse Courses
-              </Link>
-              <Link to="/my-courses" className="hover:text-[#6d28d9]">
-                My Learning
-              </Link>
-              <Link to="/announcements" className="hover:text-[#6d28d9]">
-                Announcements
-              </Link>
+              {quickLinks.map((link) => (
+                <Link
+                  key={link.to}
+                  to={link.to}
+                  className="hover:text-[#6d28d9]"
+                >
+                  {link.label}
+                </Link>
+              ))}
             </div>
           </div>
 
           <div>
             <h4 className="text-sm font-semibold uppercase tracking-wide text-[#1f1637]">
-              Support
+              Verification & Support
             </h4>
             <div className="mt-4 flex flex-col gap-2 text-sm text-[#6b6680]">
-              <Link to="/login" className="hover:text-[#6d28d9]">
-                Login
+              <Link to="/certificates/verify" className="hover:text-[#6d28d9]">
+                Verify a Certificate
               </Link>
-              <Link to="/register" className="hover:text-[#6d28d9]">
-                Register
-              </Link>
+              {user && (
+                <Link to="/profile" className="hover:text-[#6d28d9]">
+                  Profile Settings
+                </Link>
+              )}
               <p>Teacher access is managed by admin approval.</p>
             </div>
           </div>

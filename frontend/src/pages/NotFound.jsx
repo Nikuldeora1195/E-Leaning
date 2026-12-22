@@ -1,6 +1,21 @@
+import { useContext } from "react";
 import { Link } from "react-router-dom";
+import { AuthContext } from "../context/AuthContext";
+import usePageTitle from "../utils/usePageTitle";
 
 const NotFound = () => {
+  usePageTitle("Page Not Found | LearnMax");
+  const { user } = useContext(AuthContext);
+
+  const dashboardRoute =
+    user?.role === "admin"
+      ? "/admin/dashboard"
+      : user?.role === "teacher"
+      ? "/teacher/dashboard"
+      : user?.role === "student"
+      ? "/dashboard"
+      : "/login";
+
   return (
     <div className="flex min-h-screen items-center justify-center bg-[#f8f7fb] px-4">
       <div className="w-full max-w-xl rounded-[32px] border border-[#ece8f7] bg-white p-10 text-center shadow-sm">
@@ -16,16 +31,16 @@ const NotFound = () => {
 
         <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
           <Link
-            to="/login"
+            to={dashboardRoute}
             className="rounded-full bg-[#6d28d9] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#5b21b6]"
           >
-            Go to Login
+            {user ? "Go to Dashboard" : "Go to Login"}
           </Link>
           <Link
-            to="/dashboard"
+            to="/certificates/verify"
             className="rounded-full border border-[#d9cff6] px-5 py-3 text-sm font-semibold text-[#6d28d9] transition hover:bg-[#f7f3ff]"
           >
-            Go to Dashboard
+            Verify Certificate
           </Link>
         </div>
       </div>

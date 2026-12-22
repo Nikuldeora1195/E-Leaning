@@ -218,12 +218,24 @@ const MyCourses = () => {
                         move your progress forward.
                       </p>
                     </div>
-                    <button
-                      onClick={() => navigate(`/courses/${course?._id}/content`)}
-                      className="rounded-full bg-[#6d28d9] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#5b21b6]"
-                    >
-                      {item.isCompleted ? "Review Course" : "Continue Learning"}
-                    </button>
+                    <div className="flex flex-col gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          navigate(`/courses/${course?._id}/content`)
+                        }
+                        className="rounded-full bg-[#6d28d9] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#5b21b6]"
+                      >
+                        {item.isCompleted ? "Review Course" : "Continue Learning"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/courses/${course?._id}`)}
+                        className="rounded-full border border-[#d9cff6] px-5 py-2.5 text-sm font-semibold text-[#6d28d9] transition hover:bg-[#f7f3ff]"
+                      >
+                        Details & Reviews
+                      </button>
+                    </div>
                   </div>
 
                   {item.isCompleted && (
@@ -232,10 +244,9 @@ const MyCourses = () => {
                         Certificate available for this course.
                       </p>
                       <button
+                        type="button"
                         onClick={() =>
-                          navigate(
-                            `/certificate/${encodeURIComponent(course.title)}`
-                          )
+                          navigate(`/certificate/enrollment/${item._id}`)
                         }
                         className="mt-3 rounded-full border border-[#b7e0c3] px-4 py-2 text-sm font-semibold text-[#18794e] transition hover:bg-white"
                       >

@@ -1,5 +1,3 @@
-
-
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 
 // Auth Pages
@@ -30,9 +28,10 @@ import Announcements from "./pages/student/Announcements";
 import CreateQuiz from "./pages/teacher/CreateQuiz";
 import ProfileSettings from "./pages/account/ProfileSettings";
 
-// Student Tools
+// Student & Certificate Tools
 import QuizPage from "./pages/student/QuizPage";
 import Certificate from "./pages/student/Certificate";
+import VerifyCertificate from "./pages/public/VerifyCertificate";
 
 // Common
 import NotFound from "./pages/NotFound";
@@ -42,93 +41,202 @@ import Footer from "./components/common/Footer";
 function App() {
   return (
     <BrowserRouter>
-      {/* 1. Main wrapper ensures the footer stays at the bottom */}
       <div className="min-h-screen flex flex-col">
-        
-        {/* 2. flex-1 allows this container to grow and push the footer down */}
         <div className="flex-1">
           <Routes>
-            {/* ================= AUTH ROUTES ================= */}
+            {/* ================= PUBLIC / AUTH ROUTES ================= */}
             <Route path="/" element={<Login />} />
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
-            <Route path="/profile" element={
-              <ProtectedRoute allowedRoles={["student", "teacher", "admin"]}> <ProfileSettings /> </ProtectedRoute>
-            } />
+            <Route path="/certificates/verify" element={<VerifyCertificate />} />
+            <Route
+              path="/certificates/verify/:code"
+              element={<VerifyCertificate />}
+            />
+
+            <Route
+              path="/profile"
+              element={
+                <ProtectedRoute allowedRoles={["student", "teacher", "admin"]}>
+                  <ProfileSettings />
+                </ProtectedRoute>
+              }
+            />
 
             {/* ================= PROTECTED STUDENT ROUTES ================= */}
-            <Route path="/dashboard" element={
-              <ProtectedRoute allowedRoles={["student"]}> <StudentDashboard /> </ProtectedRoute>
-            } />
-            <Route path="/courses" element={
-              <ProtectedRoute allowedRoles={["student"]}> <CourseList /> </ProtectedRoute>
-            } />
-            <Route path="/my-courses" element={
-              <ProtectedRoute allowedRoles={["student"]}> <MyCourses /> </ProtectedRoute>
-            } />
-            <Route path="/courses/:courseId/quiz" element={
-              <ProtectedRoute allowedRoles={["student"]}> <QuizPage /> </ProtectedRoute>
-            } />
-            <Route path="/certificate/:courseTitle" element={
-              <ProtectedRoute allowedRoles={["student"]}> <Certificate /> </ProtectedRoute>
-            } />
+            <Route
+              path="/dashboard"
+              element={
+                <ProtectedRoute allowedRoles={["student"]}>
+                  <StudentDashboard />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/courses"
+              element={
+                <ProtectedRoute allowedRoles={["student"]}>
+                  <CourseList />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/my-courses"
+              element={
+                <ProtectedRoute allowedRoles={["student"]}>
+                  <MyCourses />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/courses/:courseId/quiz"
+              element={
+                <ProtectedRoute allowedRoles={["student"]}>
+                  <QuizPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/certificate/enrollment/:enrollmentId"
+              element={
+                <ProtectedRoute allowedRoles={["student", "admin"]}>
+                  <Certificate />
+                </ProtectedRoute>
+              }
+            />
+            {/* Legacy compatibility route */}
+            <Route
+              path="/certificate/:courseTitle"
+              element={
+                <ProtectedRoute allowedRoles={["student"]}>
+                  <Certificate />
+                </ProtectedRoute>
+              }
+            />
 
             {/* ================= PROTECTED TEACHER ROUTES ================= */}
-            <Route path="/teacher/dashboard" element={
-              <ProtectedRoute allowedRoles={["teacher"]}> <TeacherDashboard /> </ProtectedRoute>
-            } />
-            <Route path="/teacher/courses" element={
-              <ProtectedRoute allowedRoles={["teacher"]}> <TeacherCourses /> </ProtectedRoute>
-            } />
-            <Route path="/teacher/courses/create" element={
-              <ProtectedRoute allowedRoles={["teacher"]}> <CreateCourse /> </ProtectedRoute>
-            } />
-            <Route path="/teacher/courses/:id/edit" element={
-              <ProtectedRoute allowedRoles={["teacher"]}> <EditCourse /> </ProtectedRoute>
-            } />
-            <Route path="/teacher/students" element={
-              <ProtectedRoute allowedRoles={["teacher"]}> <Students /> </ProtectedRoute>
-            } />
-            <Route path="/teacher/course/:courseId/quiz/create" element={
-              <ProtectedRoute allowedRoles={["teacher"]}> <CreateQuiz /> </ProtectedRoute>
-            } />
-            <Route path="/teacher/announcements/create" element={
-              <ProtectedRoute allowedRoles={["teacher", "admin"]}> <CreateAnnouncement /> </ProtectedRoute>
-            } />
+            <Route
+              path="/teacher/dashboard"
+              element={
+                <ProtectedRoute allowedRoles={["teacher"]}>
+                  <TeacherDashboard />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/teacher/courses"
+              element={
+                <ProtectedRoute allowedRoles={["teacher"]}>
+                  <TeacherCourses />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/teacher/courses/create"
+              element={
+                <ProtectedRoute allowedRoles={["teacher"]}>
+                  <CreateCourse />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/teacher/courses/:id/edit"
+              element={
+                <ProtectedRoute allowedRoles={["teacher"]}>
+                  <EditCourse />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/teacher/students"
+              element={
+                <ProtectedRoute allowedRoles={["teacher"]}>
+                  <Students />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/teacher/course/:courseId/quiz/create"
+              element={
+                <ProtectedRoute allowedRoles={["teacher"]}>
+                  <CreateQuiz />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/teacher/announcements/create"
+              element={
+                <ProtectedRoute allowedRoles={["teacher", "admin"]}>
+                  <CreateAnnouncement />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/courses/:courseId/add-section"
+              element={
+                <ProtectedRoute allowedRoles={["teacher"]}>
+                  <AddSection />
+                </ProtectedRoute>
+              }
+            />
 
             {/* ================= ADMIN ROUTES ================= */}
-            <Route path="/admin/dashboard" element={
-              <ProtectedRoute allowedRoles={["admin"]}> <AdminDashboard /> </ProtectedRoute>
-            } />
-            <Route path="/admin/users" element={
-              <ProtectedRoute allowedRoles={["admin"]}> <AdminUsers /> </ProtectedRoute>
-            } />
-            <Route path="/admin/courses" element={
-              <ProtectedRoute allowedRoles={["admin"]}> <AdminCourses /> </ProtectedRoute>
-            } />
+            <Route
+              path="/admin/dashboard"
+              element={
+                <ProtectedRoute allowedRoles={["admin"]}>
+                  <AdminDashboard />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/users"
+              element={
+                <ProtectedRoute allowedRoles={["admin"]}>
+                  <AdminUsers />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/courses"
+              element={
+                <ProtectedRoute allowedRoles={["admin"]}>
+                  <AdminCourses />
+                </ProtectedRoute>
+              }
+            />
 
             {/* ================= SHARED ROUTES ================= */}
-            <Route path="/announcements" element={
-              <ProtectedRoute allowedRoles={["student", "teacher"]}> <Announcements /> </ProtectedRoute>
-            } />
-            <Route path="/courses/:id" element={
-              <ProtectedRoute allowedRoles={["student", "teacher"]}> <CourseDetail /> </ProtectedRoute>
-            } />
-            <Route path="/courses/:courseId/content" element={
-              <ProtectedRoute allowedRoles={["teacher", "student"]}> <CourseContent /> </ProtectedRoute>
-            } />
-            <Route path="/courses/:courseId/add-section" element={
-              <ProtectedRoute allowedRoles={["teacher"]}> <AddSection /> </ProtectedRoute>
-            } />
-
-            {/* ================= ADMIN ROUTES ================= */}
+            <Route
+              path="/announcements"
+              element={
+                <ProtectedRoute allowedRoles={["student", "teacher", "admin"]}>
+                  <Announcements />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/courses/:id"
+              element={
+                <ProtectedRoute allowedRoles={["student", "teacher", "admin"]}>
+                  <CourseDetail />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/courses/:courseId/content"
+              element={
+                <ProtectedRoute allowedRoles={["student", "teacher", "admin"]}>
+                  <CourseContent />
+                </ProtectedRoute>
+              }
+            />
 
             {/* 404 Route */}
             <Route path="*" element={<NotFound />} />
           </Routes>
         </div>
 
-        {/* 3. Footer will always stay at the bottom of the viewport or below content */}
         <Footer />
       </div>
     </BrowserRouter>

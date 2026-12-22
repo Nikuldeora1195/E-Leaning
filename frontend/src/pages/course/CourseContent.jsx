@@ -1,7 +1,9 @@
 import { useContext, useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import { AuthContext } from "../../context/AuthContext";
+import ConfirmModal from "../../components/ui/ConfirmModal";
+import usePageTitle from "../../utils/usePageTitle";
 import {
   createLesson,
   createSection,
@@ -73,11 +75,13 @@ const MediaPreview = ({ item }) => {
 };
 
 const CourseContent = () => {
+  usePageTitle("Course Content | LearnMax");
   const { courseId } = useParams();
   const navigate = useNavigate();
   const { user } = useContext(AuthContext);
   const isTeacher = user?.role === "teacher";
   const isStudent = user?.role === "student";
+  const isAdmin = user?.role === "admin";
 
   const [sections, setSections] = useState([]);
   const [expanded, setExpanded] = useState(new Set());
@@ -93,6 +97,7 @@ const CourseContent = () => {
   const [editLessonId, setEditLessonId] = useState("");
   const [editLesson, setEditLesson] = useState(blankLesson);
   const [busyId, setBusyId] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(null);
 
   const totalLessons = sections.reduce((sum, section) => sum + section.lessons.length, 0);
 
@@ -242,12 +247,12 @@ const CourseContent = () => {
   };
 
   const handleDeleteSection = async (sectionId) => {
-    if (!window.confirm("Delete this section and all of its lessons?")) return;
     const toastId = toast.loading("Deleting section...");
     setBusyId(sectionId);
     try {
       await deleteSection(sectionId);
       toast.success("Section deleted", { id: toastId });
+      setConfirmDelete(null);
       await loadContent();
     } catch (error) {
       toast.error(error.response?.data?.message || "Failed to delete section", { id: toastId });
@@ -316,7 +321,6 @@ const CourseContent = () => {
   };
 
   const handleDeleteLesson = async (lessonId) => {
-    if (!window.confirm("Delete this lesson?")) return;
     const toastId = toast.loading("Deleting lesson...");
     setBusyId(lessonId);
     try {
@@ -326,6 +330,7 @@ const CourseContent = () => {
         setEditLesson(blankLesson);
       }
       toast.success("Lesson deleted", { id: toastId });
+      setConfirmDelete(null);
       await loadContent();
     } catch (error) {
       toast.error(error.response?.data?.message || "Failed to delete lesson", { id: toastId });
@@ -385,20 +390,34 @@ const CourseContent = () => {
           <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
             <div className="space-y-3">
               <span className="inline-flex rounded-full bg-white px-4 py-1.5 text-sm font-semibold text-[#6d28d9]">
-                {isTeacher ? "Course Builder" : "Learning Workspace"}
+                {isAdmin
+                  ? "Admin Read-Only Inspection"
+                  : isTeacher
+                  ? "Course Builder"
+                  : "Learning Workspace"}
               </span>
               <h1 className="max-w-3xl text-3xl font-semibold tracking-tight text-[#1f1637] sm:text-4xl">
-                {isTeacher
+                {isAdmin
+                  ? "Inspect course sections, lessons, and quiz"
+                  : isTeacher
                   ? "Manage sections, lessons, and media in one place"
                   : "Learn with clean lesson notes, images, and video support"}
               </h1>
               <p className="max-w-2xl text-base leading-7 text-[#665f7b]">
-                {isTeacher
+                {isAdmin
+                  ? "You are viewing this course in read-only moderation mode."
+                  : isTeacher
                   ? "Edit, delete, and organize course content without leaving this page."
                   : "Move section by section, mark lessons complete, and come back anytime."}
               </p>
             </div>
             <div className="flex flex-wrap gap-3">
+              <Link
+                to={`/courses/${courseId}`}
+                className="rounded-full border border-[#d9cff6] bg-white px-5 py-3 text-sm font-semibold text-[#6d28d9] transition hover:bg-[#f7f3ff]"
+              >
+                Course Details
+              </Link>
               <button
                 onClick={() => navigate(-1)}
                 className="rounded-full border border-[#d9cff6] bg-white px-5 py-3 text-sm font-semibold text-[#6d28d9] transition hover:bg-[#f7f3ff]"
@@ -548,7 +567,13 @@ const CourseContent = () => {
                               Edit Section
                             </button>
                             <button
-                              onClick={() => handleDeleteSection(section._id)}
+                              onClick={() =>
+                                setConfirmDelete({
+                                  type: "section",
+                                  id: section._id,
+                                  title: section.title,
+                                })
+                              }
                               disabled={busyId === section._id}
                               className="rounded-full border border-[#f2c5c5] px-4 py-2 text-sm font-semibold text-[#b42318] transition hover:bg-[#fff5f5] disabled:opacity-70"
                             >
@@ -623,7 +648,13 @@ const CourseContent = () => {
                                       Edit Lesson
                                     </button>
                                     <button
-                                      onClick={() => handleDeleteLesson(lesson._id)}
+                                      onClick={() =>
+                                        setConfirmDelete({
+                                          type: "lesson",
+                                          id: lesson._id,
+                                          title: lesson.title,
+                                        })
+                                      }
                                       disabled={busyId === lesson._id}
                                       className="rounded-full border border-[#f2c5c5] px-4 py-2 text-sm font-semibold text-[#b42318] transition hover:bg-[#fff5f5] disabled:opacity-70"
                                     >
@@ -800,7 +831,7 @@ const CourseContent = () => {
           </section>
         )}
 
-        {quiz && isTeacher && (
+        {quiz && (isTeacher || isAdmin) && (
           <section className="rounded-[28px] border border-[#ece8f7] bg-white p-6 shadow-sm">
             <h2 className="text-2xl font-semibold text-[#1f1637]">Quiz Preview</h2>
             <div className="mt-6">
@@ -809,6 +840,34 @@ const CourseContent = () => {
           </section>
         )}
       </div>
+
+      <ConfirmModal
+        open={Boolean(confirmDelete)}
+        title={
+          confirmDelete?.type === "section"
+            ? "Delete this section?"
+            : "Delete this lesson?"
+        }
+        message={
+          confirmDelete?.type === "section"
+            ? `Delete "${confirmDelete.title}" and all lessons inside it? Student progress will be recalculated automatically.`
+            : `Delete "${confirmDelete?.title}"? Student progress will be recalculated automatically.`
+        }
+        confirmLabel={
+          confirmDelete?.type === "section" ? "Delete Section" : "Delete Lesson"
+        }
+        variant="danger"
+        busy={Boolean(confirmDelete && busyId === confirmDelete.id)}
+        onCancel={() => setConfirmDelete(null)}
+        onConfirm={() => {
+          if (!confirmDelete) return;
+          if (confirmDelete.type === "section") {
+            handleDeleteSection(confirmDelete.id);
+          } else {
+            handleDeleteLesson(confirmDelete.id);
+          }
+        }}
+      />
     </div>
   );
 };

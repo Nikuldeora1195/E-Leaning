@@ -2,29 +2,30 @@ import { useContext } from "react";
 import { Navigate } from "react-router-dom";
 import { AuthContext } from "../../context/AuthContext";
 
+const getHomeRouteForRole = (role) => {
+  if (role === "admin") return "/admin/dashboard";
+  if (role === "teacher") return "/teacher/dashboard";
+  if (role === "student") return "/dashboard";
+  return "/login";
+};
+
 const ProtectedRoute = ({ allowedRoles, children }) => {
   const { user, loading } = useContext(AuthContext);
 
-  // ⏳ Wait for auth state to load
-  if (loading) return null;
+  if (loading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#f8f7fb]">
+        <div className="h-10 w-10 animate-spin rounded-full border-4 border-[#e7e0fb] border-t-[#6d28d9]"></div>
+      </div>
+    );
+  }
 
-  // 🔐 Not logged in
   if (!user) {
     return <Navigate to="/login" replace />;
   }
 
-  // 🚫 Logged in but wrong role
   if (allowedRoles && !allowedRoles.includes(user.role)) {
-    // Redirect to correct dashboard instead of login
-    if (user.role === "teacher") {
-      return <Navigate to="/teacher/dashboard" replace />;
-    }
-
-    if (user.role === "student") {
-      return <Navigate to="/dashboard" replace />;
-    }
-
-    return <Navigate to="/login" replace />;
+    return <Navigate to={getHomeRouteForRole(user.role)} replace />;
   }
 
   return children;
