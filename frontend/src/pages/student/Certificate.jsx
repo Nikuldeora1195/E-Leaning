@@ -1,6 +1,8 @@
 import { useContext, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import toast from "react-hot-toast";
 import { AuthContext } from "../../context/AuthContext";
+import { APP_CONFIG } from "../../config/brand";
 import usePageTitle from "../../utils/usePageTitle";
 import { getMyEnrollments } from "../../api/enrollmentApi";
 import {
@@ -121,43 +123,76 @@ const Certificate = () => {
 
   const verifyUrl = `${window.location.origin}/certificates/verify/${certificate.verificationCode}`;
 
+  const handleCopy = async (text, label) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success(`${label} copied`);
+    } catch {
+      toast.error(`Unable to copy ${label.toLowerCase()}`);
+    }
+  };
+
   return (
     <div className="flex min-h-screen items-center justify-center bg-[#f8f7fb] px-4 py-10 print:min-h-0 print:bg-white print:p-0">
       <div className="w-full max-w-4xl space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
-          <Link
-            to={user?.role === "admin" ? "/admin/dashboard" : "/my-courses"}
-            className="rounded-full border border-[#d9cff6] bg-white px-5 py-2.5 text-sm font-semibold text-[#6d28d9] transition hover:bg-[#f7f3ff]"
-          >
-            Back
-          </Link>
-          <div className="flex flex-wrap gap-3">
+          <div className="flex flex-wrap gap-2">
             <Link
-              to={`/certificates/verify/${certificate.verificationCode}`}
+              to={user?.role === "admin" ? "/admin/dashboard" : "/my-courses"}
               className="rounded-full border border-[#d9cff6] bg-white px-5 py-2.5 text-sm font-semibold text-[#6d28d9] transition hover:bg-[#f7f3ff]"
             >
-              Public Verification Page
+              Back
+            </Link>
+            {user?.role === "student" && (
+              <Link
+                to="/certificates"
+                className="rounded-full border border-[#d9cff6] bg-white px-5 py-2.5 text-sm font-semibold text-[#6d28d9] transition hover:bg-[#f7f3ff]"
+              >
+                All Certificates
+              </Link>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => handleCopy(certificate.verificationCode, "Code")}
+              className="rounded-full border border-[#d9cff6] bg-white px-4 py-2.5 text-sm font-semibold text-[#6d28d9] transition hover:bg-[#f7f3ff]"
+            >
+              Copy Code
+            </button>
+            <button
+              type="button"
+              onClick={() => handleCopy(verifyUrl, "Verification link")}
+              className="rounded-full border border-[#d9cff6] bg-white px-4 py-2.5 text-sm font-semibold text-[#6d28d9] transition hover:bg-[#f7f3ff]"
+            >
+              Share Link
+            </button>
+            <Link
+              to={`/certificates/verify/${certificate.verificationCode}`}
+              className="rounded-full border border-[#d9cff6] bg-white px-4 py-2.5 text-sm font-semibold text-[#6d28d9] transition hover:bg-[#f7f3ff]"
+            >
+              Verify Page
             </Link>
             <button
               type="button"
               onClick={() => window.print()}
-              className="rounded-full bg-[#6d28d9] px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-[#5b21b6]"
+              className="rounded-full bg-[#6d28d9] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#5b21b6]"
             >
               Download PDF / Print
             </button>
           </div>
         </div>
 
-        <div className="rounded-[32px] border border-[#ddd6f3] bg-white p-8 shadow-sm sm:p-12 print:rounded-none print:border-0 print:shadow-none">
-          <div className="rounded-[28px] border-2 border-[#6d28d9] px-6 py-10 text-center sm:px-10">
+        <div className="rounded-[32px] border border-[#ddd6f3] bg-white p-6 shadow-sm sm:p-12 print:rounded-none print:border-0 print:p-6 print:shadow-none">
+          <div className="relative overflow-hidden rounded-[28px] border-2 border-[#6d28d9] px-5 py-10 text-center sm:px-10">
             <div className="flex items-center justify-center gap-3">
               <img
-                src="/learnmax.png"
-                alt="LearnMax logo"
+                src={APP_CONFIG.logoUrl}
+                alt={`${APP_CONFIG.name} logo`}
                 className="h-11 w-11 rounded-2xl object-cover"
               />
               <span className="text-xl font-semibold text-[#1f1637]">
-                LearnMax
+                {APP_CONFIG.name}
               </span>
             </div>
 

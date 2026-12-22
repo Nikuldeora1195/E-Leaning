@@ -3,6 +3,7 @@ import { useContext, useEffect, useMemo, useState } from "react";
 import { AuthContext } from "../../context/AuthContext";
 import { APP_CONFIG } from "../../config/brand";
 import {
+  AwardIcon,
   BookIcon,
   CloseIcon,
   CompassIcon,
@@ -45,6 +46,7 @@ const Navbar = () => {
       { to: "/dashboard", label: "Dashboard", icon: <DashboardIcon className="h-4 w-4" /> },
       { to: "/courses", label: "Browse Courses", icon: <CompassIcon className="h-4 w-4" /> },
       { to: "/my-courses", label: "My Learning", icon: <BookIcon className="h-4 w-4" /> },
+      { to: "/certificates", label: "Certificates", icon: <AwardIcon className="h-4 w-4" /> },
       { to: "/announcements", label: "Announcements", icon: <MegaphoneIcon className="h-4 w-4" /> },
       { to: "/profile", label: "Profile", icon: <UserIcon className="h-4 w-4" /> },
     ];

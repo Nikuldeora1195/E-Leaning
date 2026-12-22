@@ -1,13 +1,11 @@
 import axiosInstance from "./axiosInstance";
 
+export const registerUser = (data) => axiosInstance.post("/auth/register", data);
 
+export const loginUser = (data) => axiosInstance.post("/auth/login", data);
 
+export const forgotPassword = (email) =>
+  axiosInstance.post("/auth/forgot-password", { email });
 
-export const registerUser = (data) => {
-  return axiosInstance.post("/auth/register", data);
-};
-
-export const loginUser = (data) => {
-  return axiosInstance.post("/auth/login", data);
-};
-
+export const resetPassword = ({ token, password }) =>
+  axiosInstance.post("/auth/reset-password", { token, password });

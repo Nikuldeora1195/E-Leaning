@@ -10,6 +10,8 @@ const QuizAttempt = require("../models/QuizAttempt");
 const Review = require("../models/Review");
 const Notification = require("../models/Notification");
 const Certificate = require("../models/Certificate");
+const Assignment = require("../models/Assignment");
+const Submission = require("../models/Submission");
 
 dotenv.config({ quiet: true });
 
@@ -57,6 +59,11 @@ const run = async () => {
       "$verificationCode",
       "Certificate.verificationCode (unique)"
     ),
+    findDuplicates(
+      Submission,
+      { assignment: "$assignment", student: "$student" },
+      "Submission.{assignment, student} (unique compound)"
+    ),
   ]);
 
   const models = [
@@ -70,6 +77,8 @@ const run = async () => {
     ["Review", Review],
     ["Notification", Notification],
     ["Certificate", Certificate],
+    ["Assignment", Assignment],
+    ["Submission", Submission],
   ];
 
   const existingIndexes = {};

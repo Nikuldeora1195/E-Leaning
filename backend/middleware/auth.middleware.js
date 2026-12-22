@@ -27,7 +27,7 @@ const protect = async (req, res, next) => {
 
   try {
     const user = await User.findById(decoded.id).select(
-      "name email role isActive teacherRequestStatus"
+      "name email role isActive teacherRequestStatus tokenVersion passwordChangedAt"
     );
 
     if (!user) {
@@ -40,6 +40,26 @@ const protect = async (req, res, next) => {
       return res.status(403).json({
         message: "Account is disabled. Please contact an administrator.",
       });
+    }
+
+    const tokenVersion = typeof decoded.tv === "number" ? decoded.tv : 0;
+    const currentVersion =
+      typeof user.tokenVersion === "number" ? user.tokenVersion : 0;
+    if (tokenVersion !== currentVersion) {
+      return res.status(401).json({
+        message: "Session expired due to security update. Please log in again.",
+      });
+    }
+
+    if (user.passwordChangedAt && decoded.iat) {
+      const changedAtSeconds = Math.floor(
+        new Date(user.passwordChangedAt).getTime() / 1000
+      );
+      if (decoded.iat < changedAtSeconds) {
+        return res.status(401).json({
+          message: "Session expired after password change. Please log in again.",
+        });
+      }
     }
 
     req.user = {

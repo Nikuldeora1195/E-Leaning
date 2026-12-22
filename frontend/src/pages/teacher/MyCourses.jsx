@@ -8,6 +8,7 @@ import {
 import toast from "react-hot-toast";
 import TeacherLayout from "../../components/app/TeacherLayout";
 import ConfirmModal from "../../components/ui/ConfirmModal";
+import CourseArtwork from "../../components/ui/CourseArtwork";
 import usePageTitle from "../../utils/usePageTitle";
 
 const MyCourses = () => {
@@ -205,8 +206,14 @@ const MyCourses = () => {
               {filteredCourses.map((course) => (
                 <article
                   key={course._id}
-                  className="flex flex-col rounded-[28px] border border-[#ece8f7] bg-white shadow-sm"
+                  className="flex flex-col overflow-hidden rounded-[28px] border border-[#ece8f7] bg-white shadow-sm"
                 >
+                  <CourseArtwork
+                    title={course.title}
+                    thumbnailUrl={course.thumbnailUrl}
+                    category={course.category}
+                    className="h-36"
+                  />
                   <div className="border-b border-[#f1edfb] bg-[#faf8ff] p-6">
                     <span
                       className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${
@@ -248,12 +255,20 @@ const MyCourses = () => {
                       </Link>
                     </div>
 
-                    <Link
-                      to={`/teacher/course/${course._id}/quiz/create`}
-                      className="block rounded-full border border-[#d9cff6] px-5 py-2.5 text-center text-sm font-semibold text-[#6d28d9] transition hover:bg-[#f7f3ff]"
-                    >
-                      Manage Quiz
-                    </Link>
+                    <div className="grid grid-cols-2 gap-2">
+                      <Link
+                        to={`/teacher/course/${course._id}/quiz/create`}
+                        className="rounded-full border border-[#d9cff6] px-4 py-2.5 text-center text-sm font-semibold text-[#6d28d9] transition hover:bg-[#f7f3ff]"
+                      >
+                        Manage Quiz
+                      </Link>
+                      <Link
+                        to={`/teacher/course/${course._id}/assignments`}
+                        className="rounded-full border border-[#d9cff6] px-4 py-2.5 text-center text-sm font-semibold text-[#6d28d9] transition hover:bg-[#f7f3ff]"
+                      >
+                        Assignments
+                      </Link>
+                    </div>
 
                     <button
                       type="button"

@@ -1,0 +1,103 @@
+name: LearnMax CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend Syntax, Tests & Audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      mongodb:
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --eval 'db.runCommand({ ping: 1 })' --quiet"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    defaults:
+      run:
+        working-directory: backend
+
+    env:
+      NODE_ENV: test
+      JWT_SECRET: ci_only_test_jwt_secret_at_least_32_characters_long
+      STORAGE_PROVIDER: local
+      FRONTEND_URL: http://localhost:5173
+      FRONTEND_APP_URL: http://localhost:5173
+      ENABLE_DEBUG_ROUTES: "false"
+      TEST_MONGO_URI: mongodb://127.0.0.1:27017/learnmax_ci_test
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install backend dependencies
+        run: npm ci
+
+      - name: Syntax check all backend JavaScript files
+        run: |
+          find . -name '*.js' -not -path './node_modules/*' -print0 | xargs -0 -n1 node --check
+
+      - name: Run backend integration tests
+        run: npm test
+
+      - name: Run backend dependency audit
+        run: npm audit --audit-level=high
+
+  frontend:
+    name: Frontend Lint, Tests, Build & Audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    defaults:
+      run:
+        working-directory: frontend
+
+    env:
+      VITE_API_BASE_URL: http://localhost:5000/api
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Run ESLint
+        run: npm run lint
+
+      - name: Run Vitest component & workflow tests
+        run: npm test
+
+      - name: Build production bundle
+        run: npm run build
+
+      - name: Run frontend dependency audit
+        run: npm audit --audit-level=high

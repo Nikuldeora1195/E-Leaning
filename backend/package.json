@@ -1,13 +1,15 @@
 {
   "name": "backend",
-  "version": "1.0.0",
+  "version": "2.0.0-rc.1",
   "main": "server.js",
   "scripts": {
     "test": "node --test tests/*.test.js",
     "start": "node server.js",
     "seed:admin": "node scripts/seedAdmin.js",
+    "seed:demo": "node scripts/seedDemo.js",
     "db:check-indexes": "node scripts/checkIndexReadiness.js",
-    "db:reconcile-progress": "node scripts/reconcileProgress.js"
+    "db:reconcile-progress": "node scripts/reconcileProgress.js",
+    "media:migrate-legacy": "node scripts/migrateLegacyMedia.js"
   },
   "keywords": [],
   "author": "Nikul kumar",
@@ -15,6 +17,7 @@
   "description": "LearnMax - E-learning platform by Nikul Kumar",
   "dependencies": {
     "bcryptjs": "^3.0.3",
+    "cloudinary": "^2.12.0",
     "cors": "^2.8.6",
     "dotenv": "^17.2.4",
     "express": "^5.2.1",
@@ -22,7 +25,8 @@
     "helmet": "^9.0.0",
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.2.1",
-    "multer": "^2.1.1"
+    "multer": "^2.1.1",
+    "nodemailer": "^11.1.0"
   },
   "devDependencies": {
     "supertest": "^7.3.2"

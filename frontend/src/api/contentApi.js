@@ -20,7 +20,7 @@ export const updateLesson = (lessonId, data) =>
 export const deleteLesson = (lessonId) =>
   axios.delete(`/content/lessons/${lessonId}`);
 
-export const uploadMedia = (file) => {
+export const uploadMedia = (file, onUploadProgress) => {
   const formData = new FormData();
   formData.append("file", file);
 
@@ -28,6 +28,7 @@ export const uploadMedia = (file) => {
     headers: {
       "Content-Type": "multipart/form-data",
     },
+    onUploadProgress,
   });
 };
 

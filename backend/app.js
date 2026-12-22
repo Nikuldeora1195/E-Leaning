@@ -1,7 +1,7 @@
 const express = require("express");
 const cors = require("cors");
 const helmet = require("helmet");
-const rateLimit = require("express-rate-limit");
+const { rateLimit } = require("express-rate-limit");
 const path = require("path");
 
 const healthRoutes = require("./routes/health.routes");
@@ -16,6 +16,7 @@ const adminRoutes = require("./routes/admin.routes");
 const certificateRoutes = require("./routes/certificate.routes");
 const quizRoutes = require("./routes/quiz.routes");
 const reviewRoutes = require("./routes/review.routes");
+const assignmentRoutes = require("./routes/assignment.routes");
 const errorHandler = require("./middleware/error.middleware");
 
 const parseOrigins = (raw) =>
@@ -111,7 +112,19 @@ const createApp = () => {
       },
     });
 
+    const passwordResetLimiter = rateLimit({
+      windowMs: 15 * 60 * 1000,
+      max: Number(process.env.PASSWORD_RESET_RATE_LIMIT_MAX) || 10,
+      standardHeaders: true,
+      legacyHeaders: false,
+      message: {
+        message: "Too many password reset requests. Please try again later.",
+      },
+    });
+
     app.use("/api", generalLimiter);
+    app.use("/api/auth/forgot-password", passwordResetLimiter);
+    app.use("/api/auth/reset-password", passwordResetLimiter);
     app.use("/api/auth", authLimiter);
   }
 
@@ -139,6 +152,7 @@ const createApp = () => {
   app.use("/api/certificates", certificateRoutes);
   app.use("/api/quizzes", quizRoutes);
   app.use("/api/reviews", reviewRoutes);
+  app.use("/api/assignments", assignmentRoutes);
 
   // Debug/test routes disabled in production (must be explicitly opted in outside production).
   if (!isProduction && process.env.ENABLE_DEBUG_ROUTES === "true") {

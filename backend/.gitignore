@@ -1,2 +1,8 @@
-node_modules
+node_modules/
 .env
+.env.*
+!.env.example
+storage/
+uploads/*
+!uploads/1774807541056-TEchgenz-clip-vid.mp4
+*.log

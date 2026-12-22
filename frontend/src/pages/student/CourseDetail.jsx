@@ -199,7 +199,7 @@ const CourseDetail = () => {
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="inline-flex rounded-full bg-[#f4f0ff] px-4 py-1 text-sm font-medium text-[#6d28d9]">
-                    Course Details
+                    {course.categoryLabel || "Course Details"}
                   </span>
                   {(user?.role === "admin" || isOwnerTeacher) && (
                     <span
@@ -245,14 +245,30 @@ const CourseDetail = () => {
                       ? "Inspect Content"
                       : "Manage Content"}
                   </Link>
-                  {isOwnerTeacher && (
-                    <Link
-                      to={`/teacher/courses/${course._id}/edit`}
-                      className="rounded-full border border-[#d9cff6] px-5 py-2.5 text-sm font-semibold text-[#6d28d9] hover:bg-[#f7f3ff]"
-                    >
-                      Edit Course
-                    </Link>
-                  )}
+                    {isOwnerTeacher && (
+                      <>
+                        <Link
+                          to={`/teacher/course/${course._id}/assignments`}
+                          className="rounded-full border border-[#d9cff6] px-5 py-2.5 text-sm font-semibold text-[#6d28d9] hover:bg-[#f7f3ff]"
+                        >
+                          Assignments
+                        </Link>
+                        <Link
+                          to={`/teacher/courses/${course._id}/edit`}
+                          className="rounded-full border border-[#d9cff6] px-5 py-2.5 text-sm font-semibold text-[#6d28d9] hover:bg-[#f7f3ff]"
+                        >
+                          Edit Course
+                        </Link>
+                      </>
+                    )}
+                    {user?.role === "admin" && (
+                      <Link
+                        to={`/admin/course/${course._id}/assignments`}
+                        className="rounded-full border border-[#d9cff6] px-5 py-2.5 text-sm font-semibold text-[#6d28d9] hover:bg-[#f7f3ff]"
+                      >
+                        Assignments
+                      </Link>
+                    )}
                 </div>
               )}
             </div>
@@ -298,6 +314,12 @@ const CourseDetail = () => {
                         ? "Review Lessons"
                         : "Continue Learning"}
                     </button>
+                    <Link
+                      to={`/courses/${id}/assignments`}
+                      className="rounded-full border border-[#d9cff6] px-5 py-3 text-sm font-semibold text-[#6d28d9] transition hover:bg-[#f7f3ff]"
+                    >
+                      Assignments
+                    </Link>
                     {enrollment.isCompleted && (
                       <button
                         type="button"

@@ -12,6 +12,10 @@ const {
   parseSort,
 } = require("../utils/pagination");
 const { isValidObjectId } = require("../utils/validation");
+const {
+  isValidCategory,
+  getCategoryLabel,
+} = require("../constants/categories");
 
 // Public platform stats: strictly aggregated real counts, zero PII.
 const getPublicStats = async (_req, res) => {
@@ -47,6 +51,17 @@ const getPublicCourses = async (req, res, next) => {
   try {
     const filter = { isPublished: true, isDeleted: { $ne: true } };
 
+    const category =
+      typeof req.query.category === "string"
+        ? req.query.category.trim().toLowerCase()
+        : "";
+    if (category && category !== "all") {
+      if (!isValidCategory(category)) {
+        return res.status(400).json({ message: "Invalid category filter" });
+      }
+      filter.category = category;
+    }
+
     const search =
       typeof req.query.search === "string" ? req.query.search.trim() : "";
     if (search) {
@@ -78,7 +93,7 @@ const getPublicCourses = async (req, res, next) => {
 
     const [courses, total] = await Promise.all([
       Course.find(filter)
-        .select("title description createdBy createdAt")
+        .select("title description category thumbnail.url createdBy createdAt")
         .populate("createdBy", "name")
         .sort(sort)
         .skip(skip)
@@ -151,6 +166,9 @@ const getPublicCourses = async (req, res, next) => {
         _id: course._id,
         title: course.title,
         description: course.description,
+        category: course.category || "other",
+        categoryLabel: getCategoryLabel(course.category || "other"),
+        thumbnailUrl: course.thumbnail?.url || "",
         instructorName: course.createdBy?.name || "Instructor",
         sectionCount: sectionCountMap.get(key) || 0,
         lessonCount: lessonCountMap.get(key) || 0,
@@ -182,7 +200,7 @@ const getPublicCourseById = async (req, res) => {
       isPublished: true,
       isDeleted: { $ne: true },
     })
-      .select("title description createdBy createdAt updatedAt")
+      .select("title description category thumbnail.url createdBy createdAt updatedAt")
       .populate("createdBy", "name")
       .lean();
 
@@ -241,6 +259,9 @@ const getPublicCourseById = async (req, res) => {
       _id: course._id,
       title: course.title,
       description: course.description,
+      category: course.category || "other",
+      categoryLabel: getCategoryLabel(course.category || "other"),
+      thumbnailUrl: course.thumbnail?.url || "",
       instructorName: course.createdBy?.name || "Instructor",
       createdAt: course.createdAt,
       updatedAt: course.updatedAt,

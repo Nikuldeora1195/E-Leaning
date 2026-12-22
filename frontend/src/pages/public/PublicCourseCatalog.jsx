@@ -12,6 +12,7 @@ import { BookIcon, SearchIcon, StarIcon } from "../../components/ui/Icons";
 import { getPublicCourses } from "../../api/publicApi";
 import { getErrorMessage } from "../../api/axiosInstance";
 import { APP_CONFIG } from "../../config/brand";
+import { COURSE_CATEGORIES } from "../../config/categories";
 import useDebouncedValue from "../../utils/useDebouncedValue";
 import usePageTitle from "../../utils/usePageTitle";
 
@@ -24,6 +25,7 @@ const PublicCourseCatalog = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("all");
   const [sort, setSort] = useState("newest");
   const [page, setPage] = useState(1);
 
@@ -31,7 +33,7 @@ const PublicCourseCatalog = () => {
 
   useEffect(() => {
     setPage(1);
-  }, [debouncedSearch, sort]);
+  }, [debouncedSearch, category, sort]);
 
   const loadCourses = useCallback(async () => {
     const seq = ++requestSeqRef.current;
@@ -47,6 +49,9 @@ const PublicCourseCatalog = () => {
       if (debouncedSearch.trim()) {
         params.search = debouncedSearch.trim();
       }
+      if (category !== "all") {
+        params.category = category;
+      }
 
       const res = await getPublicCourses(params);
       if (seq !== requestSeqRef.current) return;
@@ -61,7 +66,7 @@ const PublicCourseCatalog = () => {
         setLoading(false);
       }
     }
-  }, [page, sort, debouncedSearch]);
+  }, [page, category, sort, debouncedSearch]);
 
   useEffect(() => {
     loadCourses();
@@ -87,8 +92,8 @@ const PublicCourseCatalog = () => {
               </p>
             </div>
 
-            <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
-              <div className="relative flex-1 sm:w-72">
+            <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:flex-wrap lg:flex-nowrap">
+              <div className="relative flex-1 sm:w-64">
                 <SearchIcon className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6e6785]" />
                 <input
                   type="text"
@@ -101,10 +106,24 @@ const PublicCourseCatalog = () => {
               </div>
 
               <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                aria-label="Filter by category"
+                className="lmx-input sm:w-52"
+              >
+                <option value="all">All Categories</option>
+                {COURSE_CATEGORIES.map((item) => (
+                  <option key={item.slug} value={item.slug}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+
+              <select
                 value={sort}
                 onChange={(e) => setSort(e.target.value)}
                 aria-label="Sort courses"
-                className="lmx-input sm:w-44"
+                className="lmx-input sm:w-40"
               >
                 <option value="newest">Newest</option>
                 <option value="oldest">Oldest</option>
@@ -124,13 +143,16 @@ const PublicCourseCatalog = () => {
             title="No courses matched your search"
             description="Try a different keyword or check back later for newly published courses."
             action={
-              search ? (
+              search || category !== "all" ? (
                 <button
                   type="button"
-                  onClick={() => setSearch("")}
+                  onClick={() => {
+                    setSearch("");
+                    setCategory("all");
+                  }}
                   className="lmx-btn-secondary"
                 >
-                  Clear Search
+                  Clear Filters
                 </button>
               ) : null
             }
@@ -143,7 +165,12 @@ const PublicCourseCatalog = () => {
                 className="lmx-card flex flex-col overflow-hidden transition hover:border-[#d5cce9] hover:shadow-md"
               >
                 <Link to={`/catalog/${course._id}`}>
-                  <CourseArtwork title={course.title} className="h-40" />
+                  <CourseArtwork
+                    title={course.title}
+                    thumbnailUrl={course.thumbnailUrl}
+                    category={course.category}
+                    className="h-44"
+                  />
                 </Link>
 
                 <div className="flex flex-1 flex-col p-6">
@@ -160,8 +187,10 @@ const PublicCourseCatalog = () => {
                   <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[#6e6785]">
                     <span className="inline-flex items-center gap-1.5">
                       <BookIcon className="h-3.5 w-3.5 text-[#6d28d9]" />
-                      {course.sectionCount} sections • {course.lessonCount}{" "}
-                      lessons
+                      {course.sectionCount}{" "}
+                      {course.sectionCount === 1 ? "section" : "sections"} •{" "}
+                      {course.lessonCount}{" "}
+                      {course.lessonCount === 1 ? "lesson" : "lessons"}
                     </span>
                     {course.reviewCount > 0 && (
                       <span className="inline-flex items-center gap-1 font-semibold text-[#1b1433]">

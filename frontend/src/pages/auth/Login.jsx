@@ -165,9 +165,17 @@ const Login = () => {
                 </div>
 
                 <div>
-                  <label htmlFor="login-password" className="lmx-label">
-                    Password
-                  </label>
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <label htmlFor="login-password" className="lmx-label mb-0">
+                      Password
+                    </label>
+                    <Link
+                      to="/forgot-password"
+                      className="text-xs font-semibold text-[#6d28d9] hover:underline"
+                    >
+                      Forgot password?
+                    </Link>
+                  </div>
                   <div className="relative">
                     <input
                       id="login-password"

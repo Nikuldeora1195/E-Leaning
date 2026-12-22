@@ -70,11 +70,16 @@ const PublicCourseDetail = () => {
           <div className="grid gap-8 lg:grid-cols-[1.5fr_0.85fr]">
             <div className="space-y-8">
               <section className="lmx-card overflow-hidden">
-                <CourseArtwork title={course.title} className="h-44" />
+                <CourseArtwork
+                  title={course.title}
+                  thumbnailUrl={course.thumbnailUrl}
+                  category={course.category}
+                  className="h-48"
+                />
                 <div className="space-y-4 p-6 sm:p-8">
                   <div className="flex flex-wrap items-center gap-3 text-xs text-[#6e6785]">
                     <span className="rounded-full bg-[#f3effe] px-3 py-1 font-semibold text-[#5b21b6]">
-                      Published Course
+                      {course.categoryLabel || "Published Course"}
                     </span>
                     <span>Instructor: {course.instructorName}</span>
                     {course.totalReviews > 0 && (

@@ -4,7 +4,9 @@ const router = express.Router();
 const protect = require("../middleware/auth.middleware");
 const authorizeRoles = require("../middleware/role.middleware");
 const { validateObjectIdParam } = require("../middleware/validate.middleware");
+const { thumbnailUpload } = require("../middleware/upload.middleware");
 const {
+  getCategories,
   createCourse,
   getCourses,
   publishCourse,
@@ -16,7 +18,12 @@ const {
   getCourseById,
   getTeacherAnalytics,
   updateCourse,
+  uploadCourseThumbnail,
+  removeCourseThumbnail,
 } = require("../controllers/course.controller");
+
+// Course category allowlist (safe public reference data)
+router.get("/categories", getCategories);
 
 // Get all published courses (Student + Teacher + Admin)
 router.get(
@@ -54,6 +61,24 @@ router.put(
   authorizeRoles("teacher"),
   validateObjectIdParam("id", "course"),
   publishCourse
+);
+
+// Course thumbnail upload / remove (Teacher owner)
+router.post(
+  "/:id/thumbnail",
+  protect,
+  authorizeRoles("teacher"),
+  validateObjectIdParam("id", "course"),
+  thumbnailUpload.single("thumbnail"),
+  uploadCourseThumbnail
+);
+
+router.delete(
+  "/:id/thumbnail",
+  protect,
+  authorizeRoles("teacher"),
+  validateObjectIdParam("id", "course"),
+  removeCourseThumbnail
 );
 
 // Students in a course (Teacher owner + Admin read-only)

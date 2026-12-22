@@ -1,3 +1,6 @@
+import { useState } from "react";
+import { getCategoryLabel } from "../../config/categories";
+
 // Deterministic geometric artwork thumbnail derived from course title (no external URLs).
 const PALETTES = [
   { bg: "#f3effe", accent: "#6d28d9", muted: "#ddd6fe" },
@@ -16,18 +19,51 @@ const getHash = (text = "") => {
   return hash;
 };
 
-const getInitials = (title = "Course") =>
-  title
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((word) => word.charAt(0).toUpperCase())
-    .join("") || "LM";
+const getInitials = (title = "Course") => {
+  const cleaned = String(title || "Course")
+    .replace(/^\s*\[[^\]]*\]\s*/, "")
+    .replace(/[^a-zA-Z0-9\s]/g, " ")
+    .trim();
+  return (
+    cleaned
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((word) => word.charAt(0).toUpperCase())
+      .join("") || "LM"
+  );
+};
 
-const CourseArtwork = ({ title = "Course", className = "h-40" }) => {
+const CourseArtwork = ({
+  title = "Course",
+  thumbnailUrl = "",
+  category = "",
+  className = "h-40",
+}) => {
+  const [imgFailed, setImgFailed] = useState(false);
   const hash = getHash(title);
   const palette = PALETTES[hash % PALETTES.length];
   const initials = getInitials(title);
+  const badgeText = category ? getCategoryLabel(category) : "Course";
+
+  if (thumbnailUrl && !imgFailed) {
+    return (
+      <div className={`relative w-full overflow-hidden bg-[#f3effe] ${className}`}>
+        <img
+          src={thumbnailUrl}
+          alt={title}
+          loading="lazy"
+          onError={() => setImgFailed(true)}
+          className="h-full w-full object-cover"
+        />
+        {category && (
+          <span className="absolute right-3 top-3 rounded-full bg-white/95 px-2.5 py-1 text-[11px] font-semibold text-[#1b1433] shadow-sm">
+            {badgeText}
+          </span>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div
@@ -53,15 +89,18 @@ const CourseArtwork = ({ title = "Course", className = "h-40" }) => {
         />
       </svg>
 
-      <div className="relative z-10 flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-base font-semibold shadow-sm" style={{ color: palette.accent }}>
+      <div
+        className="relative z-10 flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-base font-semibold shadow-sm"
+        style={{ color: palette.accent }}
+      >
         {initials}
       </div>
 
       <span
-        className="relative z-10 rounded-full bg-white/90 px-3 py-1 text-xs font-semibold"
+        className="relative z-10 max-w-[65%] truncate rounded-full bg-white/90 px-3 py-1 text-xs font-semibold"
         style={{ color: palette.accent }}
       >
-        Course
+        {badgeText}
       </span>
     </div>
   );

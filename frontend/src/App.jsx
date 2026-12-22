@@ -12,6 +12,8 @@ const VerifyCertificate = lazy(() => import("./pages/public/VerifyCertificate"))
 
 const Login = lazy(() => import("./pages/auth/Login"));
 const Register = lazy(() => import("./pages/auth/Register"));
+const ForgotPassword = lazy(() => import("./pages/auth/ForgotPassword"));
+const ResetPassword = lazy(() => import("./pages/auth/ResetPassword"));
 
 const StudentDashboard = lazy(() => import("./pages/dashboard/StudentDashboard"));
 const TeacherDashboard = lazy(() => import("./pages/dashboard/TeacherDashboard"));
@@ -23,6 +25,8 @@ const CourseDetail = lazy(() => import("./pages/student/CourseDetail"));
 const Announcements = lazy(() => import("./pages/student/Announcements"));
 const QuizPage = lazy(() => import("./pages/student/QuizPage"));
 const Certificate = lazy(() => import("./pages/student/Certificate"));
+const MyCertificates = lazy(() => import("./pages/student/MyCertificates"));
+const CourseAssignments = lazy(() => import("./pages/course/CourseAssignments"));
 
 const TeacherCourses = lazy(() => import("./pages/teacher/MyCourses"));
 const CreateCourse = lazy(() => import("./pages/teacher/CreateCourse"));
@@ -66,6 +70,8 @@ function App() {
               {/* ================= AUTH ROUTES ================= */}
               <Route path="/login" element={<Login />} />
               <Route path="/register" element={<Register />} />
+              <Route path="/forgot-password" element={<ForgotPassword />} />
+              <Route path="/reset-password/:token" element={<ResetPassword />} />
 
               <Route
                 path="/profile"
@@ -106,6 +112,22 @@ function App() {
                 element={
                   <ProtectedRoute allowedRoles={["student"]}>
                     <QuizPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/courses/:courseId/assignments"
+                element={
+                  <ProtectedRoute allowedRoles={["student", "teacher", "admin"]}>
+                    <CourseAssignments />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/certificates"
+                element={
+                  <ProtectedRoute allowedRoles={["student"]}>
+                    <MyCertificates />
                   </ProtectedRoute>
                 }
               />
@@ -176,6 +198,14 @@ function App() {
                 }
               />
               <Route
+                path="/teacher/course/:courseId/assignments"
+                element={
+                  <ProtectedRoute allowedRoles={["teacher"]}>
+                    <CourseAssignments />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
                 path="/teacher/announcements/create"
                 element={
                   <ProtectedRoute allowedRoles={["teacher", "admin"]}>
@@ -214,6 +244,14 @@ function App() {
                 element={
                   <ProtectedRoute allowedRoles={["admin"]}>
                     <AdminCourses />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/course/:courseId/assignments"
+                element={
+                  <ProtectedRoute allowedRoles={["admin"]}>
+                    <CourseAssignments />
                   </ProtectedRoute>
                 }
               />

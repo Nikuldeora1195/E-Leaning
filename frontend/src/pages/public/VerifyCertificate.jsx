@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import toast from "react-hot-toast";
 import PublicNavbar from "../../components/common/PublicNavbar";
 import { verifyCertificateByCode } from "../../api/certificateApi";
 import { APP_CONFIG } from "../../config/brand";
@@ -118,9 +119,27 @@ const VerifyCertificate = () => {
               <span className="inline-flex rounded-full bg-[#e8fbef] px-4 py-1 text-sm font-semibold text-[#18794e]">
                 Authentic Certificate
               </span>
-              <span className="rounded-full bg-[#f4f0ff] px-3 py-1 font-mono text-xs font-semibold text-[#6d28d9]">
-                {result.verificationCode}
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded-full bg-[#f4f0ff] px-3 py-1 font-mono text-xs font-semibold text-[#6d28d9]">
+                  {result.verificationCode}
+                </span>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(
+                        `${window.location.origin}/certificates/verify/${result.verificationCode}`
+                      );
+                      toast.success("Verification link copied");
+                    } catch {
+                      toast.error("Unable to copy link");
+                    }
+                  }}
+                  className="rounded-full border border-[#d9cff6] px-3 py-1 text-xs font-semibold text-[#6d28d9] transition hover:bg-[#f7f3ff]"
+                >
+                  Copy Link
+                </button>
+              </div>
             </div>
 
             <div className="mt-6 grid gap-4 sm:grid-cols-2">

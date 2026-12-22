@@ -90,13 +90,22 @@ const getStudentEnrollmentsReadOnly = async (studentId) => {
     .populate({
       path: "course",
       match: { isDeleted: { $ne: true } },
-      select: "title description isPublished isDeleted createdBy",
+      select: "title description category thumbnail.url isPublished isDeleted createdBy",
       populate: { path: "createdBy", select: "name" },
     })
     .sort({ createdAt: -1 })
     .lean();
 
-  return enrollments.filter((item) => Boolean(item.course));
+  return enrollments
+    .filter((item) => Boolean(item.course))
+    .map((item) => ({
+      ...item,
+      course: {
+        ...item.course,
+        category: item.course.category || "other",
+        thumbnailUrl: item.course.thumbnail?.url || "",
+      },
+    }));
 };
 
 module.exports = {

@@ -9,20 +9,78 @@ const {
 const { isValidObjectId } = require("../utils/validation");
 const {
   ALLOWED_IMAGE_TYPES,
+  MAX_IMAGE_SIZE_BYTES,
   verifyUploadedFileSignature,
 } = require("../utils/fileValidation");
+const {
+  PROTECTED_STORAGE_DIR,
+  storeFile,
+  deleteAsset,
+  getAuthorizedMediaUrl,
+  verifySignedLocalMediaToken,
+  resolveSafeLocalPath,
+  safeUnlink,
+} = require("../services/storage.service");
 
-const MAX_IMAGE_SIZE_BYTES = 10 * 1024 * 1024;
+const sanitizeAssetPayload = (raw, ownerUserId, existingAsset = null) => {
+  if (!raw || typeof raw !== "object" || !raw.assetId) return null;
+  if (!["local", "cloudinary"].includes(raw.provider)) return null;
+  const assetId = String(raw.assetId).trim();
+  if (!assetId || assetId.includes("..") || assetId.includes("\\")) return null;
 
-const safeUnlink = (filePath) => {
-  if (!filePath) return;
-  try {
-    if (fs.existsSync(filePath)) {
-      fs.unlinkSync(filePath);
+  // Allow keeping the lesson's own already-persisted asset during edits.
+  const matchesExisting =
+    existingAsset &&
+    existingAsset.assetId === assetId &&
+    existingAsset.provider === raw.provider;
+
+  if (!matchesExisting) {
+    // Enforce per-teacher namespace isolation so one teacher cannot attach another teacher's upload.
+    const ownerSegment = String(ownerUserId || "");
+    if (!ownerSegment) return null;
+    if (raw.provider === "local" && !assetId.startsWith(`lessons/${ownerSegment}/`)) {
+      return null;
     }
-  } catch {
-    // Best-effort cleanup
+    if (
+      raw.provider === "cloudinary" &&
+      !new RegExp(`(^|/)lessons/${ownerSegment}/`).test(assetId)
+    ) {
+      return null;
+    }
   }
+
+  return {
+    provider: raw.provider,
+    assetId,
+    resourceType: ["image", "video", "raw"].includes(raw.resourceType)
+      ? raw.resourceType
+      : "raw",
+    deliveryType:
+      raw.deliveryType === "upload" ? "upload" : "authenticated",
+    format: typeof raw.format === "string" ? raw.format.trim() : "",
+    url: typeof raw.url === "string" ? raw.url.trim() : "",
+    mimeType: typeof raw.mimeType === "string" ? raw.mimeType.trim() : "",
+    bytes: Number.isFinite(Number(raw.bytes)) ? Number(raw.bytes) : 0,
+    originalName:
+      typeof raw.originalName === "string" ? raw.originalName.trim() : "",
+  };
+};
+
+const presentLesson = (lesson, req) => {
+  const obj = typeof lesson.toObject === "function" ? lesson.toObject() : lesson;
+  const imageUrl = obj.imageAsset?.assetId
+    ? getAuthorizedMediaUrl(obj.imageAsset, req)
+    : obj.imageUrl || "";
+  const videoUrl = obj.videoAsset?.assetId
+    ? getAuthorizedMediaUrl(obj.videoAsset, req)
+    : obj.videoUrl || "";
+  return {
+    ...obj,
+    imageUrl,
+    videoUrl,
+    hasProtectedImage: Boolean(obj.imageAsset?.assetId),
+    hasProtectedVideo: Boolean(obj.videoAsset?.assetId),
+  };
 };
 
 /**
@@ -77,7 +135,15 @@ const createSection = async (req, res) => {
  */
 const createLesson = async (req, res) => {
   try {
-    const { title, content, imageUrl, videoUrl, sectionId } = req.body || {};
+    const {
+      title,
+      content,
+      imageUrl,
+      videoUrl,
+      imageAsset,
+      videoAsset,
+      sectionId,
+    } = req.body || {};
 
     const trimmedTitle = typeof title === "string" ? title.trim() : "";
     const trimmedContent = typeof content === "string" ? content.trim() : "";
@@ -105,18 +171,42 @@ const createLesson = async (req, res) => {
       .lean();
     const nextOrder = lastLesson ? (lastLesson.order ?? 0) + 1 : 0;
 
+    const parsedImageAsset = sanitizeAssetPayload(imageAsset, req.user.id);
+    const parsedVideoAsset = sanitizeAssetPayload(videoAsset, req.user.id);
+
+    if (imageAsset && !parsedImageAsset) {
+      return res.status(403).json({
+        message: "Invalid or unauthorized image asset reference",
+      });
+    }
+    if (videoAsset && !parsedVideoAsset) {
+      return res.status(403).json({
+        message: "Invalid or unauthorized video asset reference",
+      });
+    }
+
     const lesson = await Lesson.create({
       title: trimmedTitle,
       content: trimmedContent,
-      imageUrl: typeof imageUrl === "string" ? imageUrl.trim() : "",
-      videoUrl: typeof videoUrl === "string" ? videoUrl.trim() : "",
+      imageUrl: parsedImageAsset
+        ? ""
+        : typeof imageUrl === "string"
+        ? imageUrl.trim()
+        : "",
+      videoUrl: parsedVideoAsset
+        ? ""
+        : typeof videoUrl === "string"
+        ? videoUrl.trim()
+        : "",
+      imageAsset: parsedImageAsset,
+      videoAsset: parsedVideoAsset,
       section: sectionId,
       order: nextOrder,
     });
 
     await recalculateCourseEnrollments(section.course._id);
 
-    res.status(201).json(lesson);
+    res.status(201).json(presentLesson(lesson, req));
   } catch {
     res.status(500).json({ message: "Failed to create lesson" });
   }
@@ -184,9 +274,11 @@ const getCourseContent = async (req, res) => {
 
     const structured = sections.map((section) => ({
       ...section,
-      lessons: lessons.filter(
-        (lesson) => lesson.section.toString() === section._id.toString()
-      ),
+      lessons: lessons
+        .filter(
+          (lesson) => lesson.section.toString() === section._id.toString()
+        )
+        .map((lesson) => presentLesson(lesson, req)),
     }));
 
     res.json(structured);
@@ -276,7 +368,8 @@ const updateLesson = async (req, res) => {
       return res.status(400).json({ message: "Invalid lesson ID" });
     }
 
-    const { title, content, imageUrl, videoUrl } = req.body || {};
+    const { title, content, imageUrl, videoUrl, imageAsset, videoAsset } =
+      req.body || {};
     const lesson = await Lesson.findById(lessonId).populate({
       path: "section",
       populate: { path: "course" },
@@ -308,17 +401,60 @@ const updateLesson = async (req, res) => {
       lesson.content = trimmedContent;
     }
 
-    if (imageUrl !== undefined) {
+    let previousImageAsset = null;
+    let previousVideoAsset = null;
+
+    if (imageAsset !== undefined) {
+      previousImageAsset = lesson.imageAsset ? { ...lesson.imageAsset.toObject() } : null;
+      const parsed = imageAsset
+        ? sanitizeAssetPayload(imageAsset, req.user.id, previousImageAsset)
+        : null;
+      if (imageAsset && !parsed) {
+        return res.status(403).json({
+          message: "Invalid or unauthorized image asset reference",
+        });
+      }
+      lesson.imageAsset = parsed;
+      lesson.imageUrl = parsed ? "" : (typeof imageUrl === "string" ? imageUrl.trim() : "");
+    } else if (imageUrl !== undefined) {
       lesson.imageUrl = typeof imageUrl === "string" ? imageUrl.trim() : "";
     }
 
-    if (videoUrl !== undefined) {
+    if (videoAsset !== undefined) {
+      previousVideoAsset = lesson.videoAsset ? { ...lesson.videoAsset.toObject() } : null;
+      const parsed = videoAsset
+        ? sanitizeAssetPayload(videoAsset, req.user.id, previousVideoAsset)
+        : null;
+      if (videoAsset && !parsed) {
+        return res.status(403).json({
+          message: "Invalid or unauthorized video asset reference",
+        });
+      }
+      lesson.videoAsset = parsed;
+      lesson.videoUrl = parsed ? "" : (typeof videoUrl === "string" ? videoUrl.trim() : "");
+    } else if (videoUrl !== undefined) {
       lesson.videoUrl = typeof videoUrl === "string" ? videoUrl.trim() : "";
     }
 
     await lesson.save();
 
-    res.json(lesson);
+    // Only delete replaced assets after the DB update succeeds.
+    if (
+      previousImageAsset &&
+      previousImageAsset.assetId &&
+      previousImageAsset.assetId !== lesson.imageAsset?.assetId
+    ) {
+      await deleteAsset(previousImageAsset);
+    }
+    if (
+      previousVideoAsset &&
+      previousVideoAsset.assetId &&
+      previousVideoAsset.assetId !== lesson.videoAsset?.assetId
+    ) {
+      await deleteAsset(previousVideoAsset);
+    }
+
+    res.json(presentLesson(lesson, req));
   } catch {
     res.status(500).json({ message: "Failed to update lesson" });
   }
@@ -390,17 +526,20 @@ const uploadMedia = async (req, res) => {
       });
     }
 
-    const publicBaseUrl = (process.env.PUBLIC_BASE_URL || "").replace(
-      /\/+$/,
-      ""
-    );
-    const origin =
-      publicBaseUrl || `${req.protocol}://${req.get("host")}`;
-    const fileUrl = `${origin}/uploads/${req.file.filename}`;
+    // Store lesson media scoped per teacher ID so cross-teacher asset reuse is impossible.
+    const asset = await storeFile({
+      file: req.file,
+      folder: `lessons/${req.user.id}`,
+      visibility: "protected",
+      req,
+    });
+
+    const previewUrl = getAuthorizedMediaUrl(asset, req);
 
     res.status(201).json({
       message: "File uploaded successfully",
-      url: fileUrl,
+      url: previewUrl,
+      asset,
       fileType: detected || req.file.mimetype,
     });
   } catch {
@@ -409,6 +548,25 @@ const uploadMedia = async (req, res) => {
     }
     res.status(500).json({ message: "Failed to upload file" });
   }
+};
+
+const streamSignedMedia = (req, res) => {
+  const assetId = typeof req.query.asset === "string" ? req.query.asset : "";
+  const exp = req.query.exp;
+  const sig = typeof req.query.sig === "string" ? req.query.sig : "";
+
+  if (!verifySignedLocalMediaToken({ assetId, exp, sig })) {
+    return res.status(403).json({ message: "Media link is invalid or expired" });
+  }
+
+  const filePath = resolveSafeLocalPath(PROTECTED_STORAGE_DIR, assetId);
+  if (!filePath || !fs.existsSync(filePath)) {
+    return res.status(404).json({ message: "Media file not found" });
+  }
+
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Cache-Control", "private, max-age=60");
+  return res.sendFile(filePath);
 };
 
 const reorderSections = async (req, res) => {
@@ -501,6 +659,60 @@ const reorderLessons = async (req, res) => {
   }
 };
 
+const refreshLessonMediaUrls = async (req, res) => {
+  try {
+    const { lessonId } = req.params;
+    if (!isValidObjectId(lessonId)) {
+      return res.status(400).json({ message: "Invalid lesson ID" });
+    }
+
+    const lesson = await Lesson.findById(lessonId).populate({
+      path: "section",
+      populate: { path: "course", select: "createdBy isPublished isDeleted" },
+    });
+
+    if (
+      !lesson ||
+      !lesson.section ||
+      !lesson.section.course ||
+      lesson.section.course.isDeleted
+    ) {
+      return res.status(404).json({ message: "Lesson not found" });
+    }
+
+    const course = lesson.section.course;
+    if (req.user.role === "teacher") {
+      if (course.createdBy.toString() !== req.user.id) {
+        return res.status(403).json({ message: "Not allowed to access this lesson media" });
+      }
+    } else if (req.user.role === "student") {
+      if (!course.isPublished) {
+        return res.status(404).json({ message: "Lesson not found" });
+      }
+      const enrollment = await Enrollment.findOne({
+        student: req.user.id,
+        course: course._id,
+      })
+        .select("_id")
+        .lean();
+      if (!enrollment) {
+        return res.status(403).json({ message: "Enroll in this course to access media" });
+      }
+    } else if (req.user.role !== "admin") {
+      return res.status(403).json({ message: "Access denied" });
+    }
+
+    const presented = presentLesson(lesson, req);
+    res.json({
+      lessonId: lesson._id,
+      imageUrl: presented.imageUrl,
+      videoUrl: presented.videoUrl,
+    });
+  } catch {
+    res.status(500).json({ message: "Failed to refresh media URLs" });
+  }
+};
+
 module.exports = {
   createSection,
   createLesson,
@@ -512,4 +724,6 @@ module.exports = {
   reorderSections,
   reorderLessons,
   uploadMedia,
+  streamSignedMedia,
+  refreshLessonMediaUrls,
 };

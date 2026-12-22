@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+const { mediaAssetSchema } = require("./schemas/mediaAsset.schema");
 
 const lessonSchema = new mongoose.Schema(
   {
@@ -6,7 +7,6 @@ const lessonSchema = new mongoose.Schema(
       type: String,
       required: true,
     },
-
     content: {
       type: String,
       required: true,
@@ -16,22 +16,28 @@ const lessonSchema = new mongoose.Schema(
       default: "",
     },
     videoUrl: {
-  type: String,
-},
-
-
+      type: String,
+      default: "",
+    },
+    imageAsset: {
+      type: mediaAssetSchema,
+      default: null,
+    },
+    videoAsset: {
+      type: mediaAssetSchema,
+      default: null,
+    },
     section: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Section",
       required: true,
     },
-
     order: {
       type: Number,
       default: 0,
     },
   },
-  { timestamps: true },
+  { timestamps: true }
 );
 
 lessonSchema.index({ section: 1, order: 1 });

@@ -267,7 +267,12 @@ const LandingPage = () => {
                 to={`/catalog/${course._id}`}
                 className="lmx-card group flex flex-col overflow-hidden transition hover:border-[#d5cce9] hover:shadow-md"
               >
-                <CourseArtwork title={course.title} className="h-36" />
+                <CourseArtwork
+                  title={course.title}
+                  thumbnailUrl={course.thumbnailUrl}
+                  category={course.category}
+                  className="h-36"
+                />
                 <div className="flex flex-1 flex-col p-6">
                   <h3 className="text-lg font-semibold text-[#1b1433] group-hover:text-[#6d28d9]">
                     {course.title}

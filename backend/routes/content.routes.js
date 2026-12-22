@@ -16,7 +16,12 @@ const {
   reorderSections,
   reorderLessons,
   uploadMedia,
+  streamSignedMedia,
+  refreshLessonMediaUrls,
 } = require("../controllers/content.controller");
+
+// Short-lived HMAC-signed local protected media stream (verified via signature + expiry)
+router.get("/media", streamSignedMedia);
 
 // Teacher (owner) creates section
 router.post("/sections", protect, authorizeRoles("teacher"), createSection);
@@ -72,6 +77,13 @@ router.post(
   authorizeRoles("teacher"),
   upload.single("file"),
   uploadMedia
+);
+
+router.get(
+  "/lessons/:lessonId/media-urls",
+  protect,
+  authorizeRoles("student", "teacher", "admin"),
+  refreshLessonMediaUrls
 );
 
 // Enrolled Student + Owner Teacher + Admin (read-only) view course content

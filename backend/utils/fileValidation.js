@@ -14,13 +14,36 @@ const ALLOWED_VIDEO_TYPES = new Map([
   ["video/quicktime", [".mov"]],
 ]);
 
+const ALLOWED_DOCUMENT_TYPES = new Map([
+  ["application/pdf", [".pdf"]],
+  ["text/plain", [".txt"]],
+  [
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    [".docx"],
+  ],
+]);
+
 const ALLOWED_MIME_TYPES = new Map([
   ...ALLOWED_IMAGE_TYPES,
   ...ALLOWED_VIDEO_TYPES,
 ]);
 
-const getAllowedExtension = (mimetype, originalname = "") => {
-  const allowedExts = ALLOWED_MIME_TYPES.get(mimetype);
+const ALLOWED_ASSIGNMENT_DOC_TYPES = new Map([
+  ...ALLOWED_DOCUMENT_TYPES,
+  ...ALLOWED_IMAGE_TYPES,
+]);
+
+const MAX_THUMBNAIL_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
+const MAX_IMAGE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
+const MAX_DOCUMENT_SIZE_BYTES = 15 * 1024 * 1024; // 15 MB
+const MAX_VIDEO_SIZE_BYTES = 50 * 1024 * 1024; // 50 MB
+
+const getAllowedExtension = (
+  mimetype,
+  originalname = "",
+  allowedMap = ALLOWED_MIME_TYPES
+) => {
+  const allowedExts = allowedMap.get(mimetype);
   if (!allowedExts) return null;
 
   const ext = path.extname(originalname).toLowerCase();
@@ -31,7 +54,7 @@ const getAllowedExtension = (mimetype, originalname = "") => {
   return null;
 };
 
-const readFileHeader = (filePath, length = 32) => {
+const readFileHeader = (filePath, length = 64) => {
   const fd = fs.openSync(filePath, "r");
   try {
     const buffer = Buffer.alloc(length);
@@ -40,6 +63,22 @@ const readFileHeader = (filePath, length = 32) => {
   } finally {
     fs.closeSync(fd);
   }
+};
+
+const isLikelyPlainText = (buffer) => {
+  if (!buffer || buffer.length === 0) return false;
+  for (let i = 0; i < buffer.length; i += 1) {
+    const byte = buffer[i];
+    // Reject NUL bytes and disallowed ASCII control characters (allow \t, \n, \r)
+    if (
+      byte === 0x00 ||
+      (byte < 0x09) ||
+      (byte > 0x0d && byte < 0x20)
+    ) {
+      return false;
+    }
+  }
+  return true;
 };
 
 const detectFileTypeFromHeader = (buffer) => {
@@ -104,11 +143,43 @@ const detectFileTypeFromHeader = (buffer) => {
     return "video/mp4";
   }
 
+  // PDF: %PDF-
+  if (
+    buffer.length >= 5 &&
+    buffer.subarray(0, 5).toString("ascii") === "%PDF-"
+  ) {
+    return "application/pdf";
+  }
+
+  // ZIP-based OOXML (DOCX): PK 03 04 (or empty/spanned PK header)
+  if (
+    buffer[0] === 0x50 &&
+    buffer[1] === 0x4b &&
+    ((buffer[2] === 0x03 && buffer[3] === 0x04) ||
+      (buffer[2] === 0x05 && buffer[3] === 0x06) ||
+      (buffer[2] === 0x07 && buffer[3] === 0x08))
+  ) {
+    return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  }
+
   return null;
 };
 
 const verifyUploadedFileSignature = (filePath, expectedMimetype) => {
-  const header = readFileHeader(filePath, 32);
+  const header = readFileHeader(filePath, 512);
+
+  if (expectedMimetype === "text/plain") {
+    const binaryMatch = detectFileTypeFromHeader(header);
+    if (binaryMatch) {
+      return { valid: false, detected: binaryMatch };
+    }
+    const validText = isLikelyPlainText(header);
+    return {
+      valid: validText,
+      detected: validText ? "text/plain" : null,
+    };
+  }
+
   const detected = detectFileTypeFromHeader(header);
 
   if (!detected) {
@@ -127,11 +198,30 @@ const verifyUploadedFileSignature = (filePath, expectedMimetype) => {
   };
 };
 
+const getResourceTypeFromMime = (mimeType = "") => {
+  if (mimeType.startsWith("image/")) return "image";
+  if (mimeType.startsWith("video/")) return "video";
+  return "raw";
+};
+
+const sanitizeOriginalFilename = (name = "file") => {
+  const base = path.basename(String(name)).replace(/[\r\n"]/g, "");
+  return base.replace(/[^a-zA-Z0-9._ -]/g, "_").slice(0, 120) || "file";
+};
+
 module.exports = {
   ALLOWED_IMAGE_TYPES,
   ALLOWED_VIDEO_TYPES,
+  ALLOWED_DOCUMENT_TYPES,
   ALLOWED_MIME_TYPES,
+  ALLOWED_ASSIGNMENT_DOC_TYPES,
+  MAX_THUMBNAIL_SIZE_BYTES,
+  MAX_IMAGE_SIZE_BYTES,
+  MAX_DOCUMENT_SIZE_BYTES,
+  MAX_VIDEO_SIZE_BYTES,
   getAllowedExtension,
   detectFileTypeFromHeader,
   verifyUploadedFileSignature,
+  getResourceTypeFromMime,
+  sanitizeOriginalFilename,
 };

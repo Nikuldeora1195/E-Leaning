@@ -104,7 +104,7 @@ const StudentDashboard = () => {
           <LoadingSpinner />
         ) : (
           <>
-            <section className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+            <section className="grid grid-cols-1 gap-4 min-[420px]:grid-cols-2 xl:grid-cols-4">
               <StatCard
                 label="Enrolled Courses"
                 value={enrolledCount}
@@ -131,9 +131,9 @@ const StudentDashboard = () => {
               />
             </section>
 
-            <section className="grid gap-6 lg:grid-cols-[1.45fr_0.9fr]">
+            <section className="grid min-w-0 gap-6 lg:grid-cols-[1.45fr_0.9fr]">
               {/* Continue Learning */}
-              <div className="lmx-card p-6">
+              <div className="lmx-card min-w-0 p-6">
                 <div className="mb-5 flex items-center justify-between gap-3">
                   <div>
                     <h2 className="text-xl font-semibold text-[#1b1433]">
@@ -207,13 +207,18 @@ const StudentDashboard = () => {
               </div>
 
               {/* Right Column: Certificates & Announcements */}
-              <div className="space-y-6">
-                <div className="lmx-card p-6">
+              <div className="min-w-0 space-y-6">
+                <div className="lmx-card min-w-0 p-6">
                   <div className="mb-4 flex items-center justify-between gap-2">
                     <h2 className="text-lg font-semibold text-[#1b1433]">
                       Earned Certificates
                     </h2>
-                    <AwardIcon className="h-4 w-4 text-[#6d28d9]" />
+                    <Link
+                      to="/certificates"
+                      className="text-xs font-semibold text-[#6d28d9] hover:underline"
+                    >
+                      View all
+                    </Link>
                   </div>
 
                   {certificates.length === 0 ? (

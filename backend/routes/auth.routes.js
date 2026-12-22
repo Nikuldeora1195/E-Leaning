@@ -3,10 +3,14 @@ const router = express.Router();
 
 const {
   registerUser,
-  loginUser
+  loginUser,
+  forgotPassword,
+  resetPassword,
 } = require("../controllers/auth.controller");
 
 router.post("/register", registerUser);
 router.post("/login", loginUser);
+router.post("/forgot-password", forgotPassword);
+router.post("/reset-password", resetPassword);
 
 module.exports = router;

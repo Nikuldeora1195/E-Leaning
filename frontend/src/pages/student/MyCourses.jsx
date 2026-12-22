@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { getMyEnrollments } from "../../api/courseApi";
 import usePageTitle from "../../utils/usePageTitle";
 import StudentLayout from "../../components/app/StudentLayout";
+import CourseArtwork from "../../components/ui/CourseArtwork";
 import { AuthContext } from "../../context/AuthContext";
 
 const MyCourses = () => {
@@ -164,8 +165,15 @@ const MyCourses = () => {
               return (
                 <article
                   key={item._id}
-                  className="rounded-[28px] border border-[#ece8f7] bg-white p-6 shadow-sm"
+                  className="overflow-hidden rounded-[28px] border border-[#ece8f7] bg-white shadow-sm"
                 >
+                  <CourseArtwork
+                    title={course?.title}
+                    thumbnailUrl={course?.thumbnailUrl}
+                    category={course?.category}
+                    className="h-32"
+                  />
+                  <div className="p-6">
                   <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                     <div className="space-y-2">
                       <span
@@ -230,6 +238,15 @@ const MyCourses = () => {
                       </button>
                       <button
                         type="button"
+                        onClick={() =>
+                          navigate(`/courses/${course?._id}/assignments`)
+                        }
+                        className="rounded-full border border-[#d9cff6] px-5 py-2.5 text-sm font-semibold text-[#6d28d9] transition hover:bg-[#f7f3ff]"
+                      >
+                        Assignments
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => navigate(`/courses/${course?._id}`)}
                         className="rounded-full border border-[#d9cff6] px-5 py-2.5 text-sm font-semibold text-[#6d28d9] transition hover:bg-[#f7f3ff]"
                       >
@@ -254,6 +271,7 @@ const MyCourses = () => {
                       </button>
                     </div>
                   )}
+                  </div>
                 </article>
               );
             })}

@@ -6,6 +6,12 @@ const Lesson = require("../models/Lesson");
 const Enrollment = require("../models/Enrollment");
 const Review = require("../models/Review");
 const Certificate = require("../models/Certificate");
+const Assignment = require("../models/Assignment");
+const Submission = require("../models/Submission");
+const {
+  isValidCategory,
+  getCategoryLabel,
+} = require("../constants/categories");
 const {
   escapeRegex,
   parsePagination,
@@ -272,8 +278,15 @@ const getTeacherStudentsData = async (teacherId, query = {}) => {
 };
 
 const getAdminStatsData = async () => {
-  const [courseStats, userStats, archivedCourses, issuedCertificates] =
-    await Promise.all([
+  const [
+    courseStats,
+    userStats,
+    archivedCourses,
+    issuedCertificates,
+    totalAssignments,
+    totalSubmissions,
+    gradedSubmissions,
+  ] = await Promise.all([
       Course.aggregate([
         { $match: { isDeleted: { $ne: true } } },
         {
@@ -318,6 +331,9 @@ const getAdminStatsData = async () => {
       ]),
       Course.countDocuments({ isDeleted: true }),
       Certificate.countDocuments(),
+      Assignment.countDocuments({ isDeleted: { $ne: true } }),
+      Submission.countDocuments(),
+      Submission.countDocuments({ status: "graded" }),
     ]);
 
   const c = courseStats[0] || {
@@ -374,6 +390,9 @@ const getAdminStatsData = async () => {
     completedEnrollments: e.completedEnrollments,
     completionRate,
     issuedCertificates,
+    totalAssignments,
+    totalSubmissions,
+    gradedSubmissions,
   };
 };
 
@@ -384,6 +403,17 @@ const getEnrichedAdminCourses = async (query = {}) => {
     filter.isPublished = true;
   } else if (query.status === "draft") {
     filter.isPublished = false;
+  }
+
+  if (
+    typeof query.category === "string" &&
+    query.category.trim() &&
+    query.category !== "all"
+  ) {
+    if (!isValidCategory(query.category)) {
+      throw new AppError(400, "Invalid category filter");
+    }
+    filter.category = query.category.trim().toLowerCase();
   }
 
   const search = typeof query.search === "string" ? query.search.trim() : "";
@@ -488,8 +518,15 @@ const getEnrichedAdminCourses = async (query = {}) => {
 
   const enriched = courses.map((course) => {
     const key = course._id.toString();
+    const category = course.category || "other";
+    const thumbnailUrl = course.thumbnail?.url || "";
+    const safeCourse = { ...course };
+    delete safeCourse.thumbnail;
     return {
-      ...course,
+      ...safeCourse,
+      category,
+      categoryLabel: getCategoryLabel(category),
+      thumbnailUrl,
       sectionCount: sectionCountByCourse.get(key) || 0,
       lessonCount: lessonCountByCourse.get(key) || 0,
       enrollmentCount: enrollmentCountByCourse.get(key) || 0,

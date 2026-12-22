@@ -9,12 +9,26 @@ export const getPublishedCourses = (paramsOrSearch = "") => {
   return axiosInstance.get("/courses", { params: paramsOrSearch });
 };
 
+export const getCourseCategories = () => axiosInstance.get("/courses/categories");
+
 export const getCourseById = (id) => axiosInstance.get(`/courses/${id}`);
 
 export const createCourse = (data) => axiosInstance.post("/courses", data);
 
 export const updateCourse = (id, data) =>
   axiosInstance.put(`/courses/${id}`, data);
+
+export const uploadCourseThumbnail = (courseId, file, onUploadProgress) => {
+  const formData = new FormData();
+  formData.append("thumbnail", file);
+  return axiosInstance.post(`/courses/${courseId}/thumbnail`, formData, {
+    headers: { "Content-Type": "multipart/form-data" },
+    onUploadProgress,
+  });
+};
+
+export const removeCourseThumbnail = (courseId) =>
+  axiosInstance.delete(`/courses/${courseId}/thumbnail`);
 
 export const getMyCourses = () => axiosInstance.get("/courses/my");
 

@@ -40,7 +40,14 @@ import {
 } from "../../api/courseApi";
 import QuizSection from "../student/QuizSection";
 
-const blankLesson = { title: "", content: "", imageUrl: "", videoUrl: "" };
+const blankLesson = {
+  title: "",
+  content: "",
+  imageUrl: "",
+  videoUrl: "",
+  imageAsset: null,
+  videoAsset: null,
+};
 
 const CourseContent = () => {
   const { courseId } = useParams();
@@ -170,6 +177,7 @@ const CourseContent = () => {
   }, [courseId, isStudent]);
 
   useEffect(() => {
+    window.scrollTo(0, 0);
     loadContent();
   }, [loadContent]);
 
@@ -196,7 +204,7 @@ const CourseContent = () => {
     );
     try {
       const res = await uploadMedia(file);
-      onSuccess(res.data.url);
+      onSuccess(res.data.url, res.data.asset || null);
       toast.success(
         field === "imageUrl" ? "Image uploaded" : "Video uploaded",
         { id: toastId }
@@ -332,6 +340,8 @@ const CourseContent = () => {
         content: lesson.content.trim(),
         imageUrl: lesson.imageUrl,
         videoUrl: lesson.videoUrl,
+        imageAsset: lesson.imageAsset || undefined,
+        videoAsset: lesson.videoAsset || undefined,
         sectionId,
       });
       setDraftLessons((prev) => ({ ...prev, [sectionId]: { ...blankLesson } }));
@@ -353,6 +363,8 @@ const CourseContent = () => {
       content: lesson.content || "",
       imageUrl: lesson.imageUrl || "",
       videoUrl: lesson.videoUrl || "",
+      imageAsset: lesson.imageAsset || null,
+      videoAsset: lesson.videoAsset || null,
     });
   };
 
@@ -368,6 +380,12 @@ const CourseContent = () => {
         content: editLesson.content.trim(),
         imageUrl: editLesson.imageUrl,
         videoUrl: editLesson.videoUrl,
+        ...(editLesson.imageAsset !== undefined
+          ? { imageAsset: editLesson.imageAsset }
+          : {}),
+        ...(editLesson.videoAsset !== undefined
+          ? { videoAsset: editLesson.videoAsset }
+          : {}),
       });
       setEditLessonId("");
       setEditLesson(blankLesson);
@@ -511,6 +529,16 @@ const CourseContent = () => {
             </div>
 
             <div className="flex shrink-0 items-center gap-2">
+              <Link
+                to={
+                  isAdmin
+                    ? `/admin/course/${courseId}/assignments`
+                    : `/courses/${courseId}/assignments`
+                }
+                className="lmx-btn-secondary hidden px-4 py-2 text-xs sm:inline-flex"
+              >
+                Assignments
+              </Link>
               {isStudent && quiz && (
                 <Link
                   to={`/courses/${courseId}/quiz`}
@@ -726,6 +754,12 @@ const CourseContent = () => {
                 Manage Quiz
               </Link>
               <Link
+                to={`/teacher/course/${courseId}/assignments`}
+                className="lmx-btn-secondary py-2.5 text-xs"
+              >
+                Assignments
+              </Link>
+              <Link
                 to="/teacher/courses"
                 className="lmx-btn-primary py-2.5 text-xs"
               >
@@ -802,11 +836,21 @@ const CourseContent = () => {
                 }
                 onStartEditLesson={startEditLesson}
                 onEditLessonChange={(field, value) =>
-                  setEditLesson((prev) => ({ ...prev, [field]: value }))
+                  setEditLesson((prev) => ({
+                    ...prev,
+                    [field]: value,
+                    ...(field === "imageUrl" ? { imageAsset: null } : {}),
+                    ...(field === "videoUrl" ? { videoAsset: null } : {}),
+                  }))
                 }
                 onUploadEditFile={(field, file) =>
-                  uploadFile(file, field, (url) =>
-                    setEditLesson((prev) => ({ ...prev, [field]: url }))
+                  uploadFile(file, field, (url, asset) =>
+                    setEditLesson((prev) => ({
+                      ...prev,
+                      [field]: url,
+                      ...(field === "imageUrl" ? { imageAsset: asset } : {}),
+                      ...(field === "videoUrl" ? { videoAsset: asset } : {}),
+                    }))
                   )
                 }
                 onSaveLesson={handleUpdateLesson}
@@ -822,11 +866,17 @@ const CourseContent = () => {
                   })
                 }
                 onCompleteLesson={handleCompleteLesson}
-                onDraftChange={setDraftField}
+                onDraftChange={(secId, field, value) => {
+                  setDraftField(secId, field, value);
+                  if (field === "imageUrl") setDraftField(secId, "imageAsset", null);
+                  if (field === "videoUrl") setDraftField(secId, "videoAsset", null);
+                }}
                 onUploadDraftFile={(secId, field, file) =>
-                  uploadFile(file, field, (url) =>
-                    setDraftField(secId, field, url)
-                  )
+                  uploadFile(file, field, (url, asset) => {
+                    setDraftField(secId, field, url);
+                    if (field === "imageUrl") setDraftField(secId, "imageAsset", asset);
+                    if (field === "videoUrl") setDraftField(secId, "videoAsset", asset);
+                  })
                 }
                 onAddLesson={handleAddLesson}
                 onClearDraft={(secId) =>

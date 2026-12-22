@@ -8,4 +8,11 @@ export default defineConfig({
       overlay: false,
     },
   },
+  test: {
+    environment: "jsdom",
+    globals: true,
+    setupFiles: "./src/test/setup.js",
+    css: false,
+    clearMocks: true,
+  },
 });

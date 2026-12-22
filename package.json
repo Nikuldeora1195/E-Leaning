@@ -1,6 +1,6 @@
 {
   "name": "learnmax",
-  "version": "1.0.0",
+  "version": "2.0.0-rc.1",
   "description": "LearnMax - E-learning platform by Nikul Kumar",
   "scripts": {
     "dev": "cd frontend && npm run dev",

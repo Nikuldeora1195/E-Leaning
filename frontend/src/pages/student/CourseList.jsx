@@ -8,9 +8,11 @@ import {
 } from "../../api/courseApi";
 import { getErrorMessage } from "../../api/axiosInstance";
 import StudentLayout from "../../components/app/StudentLayout";
+import CourseArtwork from "../../components/ui/CourseArtwork";
 import Pagination from "../../components/ui/Pagination";
 import { EmptyState, ErrorBanner, LoadingSpinner } from "../../components/ui/StateBlocks";
 import { APP_CONFIG } from "../../config/brand";
+import { COURSE_CATEGORIES } from "../../config/categories";
 import useDebouncedValue from "../../utils/useDebouncedValue";
 import usePageTitle from "../../utils/usePageTitle";
 
@@ -26,6 +28,7 @@ const CourseList = () => {
   const [loading, setLoading] = useState(true);
   const [enrollingId, setEnrollingId] = useState(null);
   const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("all");
   const [sort, setSort] = useState("newest");
   const [page, setPage] = useState(1);
 
@@ -33,7 +36,7 @@ const CourseList = () => {
 
   useEffect(() => {
     setPage(1);
-  }, [debouncedSearch, sort]);
+  }, [debouncedSearch, category, sort]);
 
   useEffect(() => {
     let active = true;
@@ -66,6 +69,7 @@ const CourseList = () => {
         sort,
       };
       if (debouncedSearch.trim()) params.search = debouncedSearch.trim();
+      if (category !== "all") params.category = category;
 
       const coursesRes = await getPublishedCourses(params);
       if (seq !== requestSeqRef.current) return;
@@ -78,7 +82,7 @@ const CourseList = () => {
     } finally {
       if (seq === requestSeqRef.current) setLoading(false);
     }
-  }, [page, debouncedSearch, sort]);
+  }, [page, debouncedSearch, category, sort]);
 
   useEffect(() => {
     loadCourses();
@@ -133,7 +137,20 @@ const CourseList = () => {
               </p>
             </div>
 
-            <div className="flex flex-col gap-3 sm:flex-row">
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                aria-label="Filter by category"
+                className="rounded-2xl border border-[#ddd6f3] px-4 py-3 text-sm text-[#1f1637] outline-none transition focus:border-[#6d28d9]"
+              >
+                <option value="all">All Categories</option>
+                {COURSE_CATEGORIES.map((item) => (
+                  <option key={item.slug} value={item.slug}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
               <select
                 value={sort}
                 onChange={(e) => setSort(e.target.value)}
@@ -175,6 +192,14 @@ const CourseList = () => {
                   key={course._id}
                   className="flex flex-col overflow-hidden rounded-[28px] border border-[#ece8f7] bg-white shadow-sm transition hover:border-[#d3c4f8] hover:shadow-md"
                 >
+                  <Link to={`/courses/${course._id}`}>
+                    <CourseArtwork
+                      title={course.title}
+                      thumbnailUrl={course.thumbnailUrl}
+                      category={course.category}
+                      className="h-40"
+                    />
+                  </Link>
                   <div className="border-b border-[#f1edfb] bg-[#faf8ff] p-6">
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex rounded-full bg-white px-3 py-1 text-xs font-semibold text-[#6d28d9]">
