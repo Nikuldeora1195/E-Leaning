@@ -2,29 +2,14 @@ const Course = require("../models/Course");
 const Enrollment = require("../models/Enrollment");
 const Quiz = require("../models/Quiz");
 const QuizAttempt = require("../models/QuizAttempt");
+const {
+  stripAnswerKeys,
+  validateAndNormalizeQuizPayload,
+  scoreQuizSubmission,
+} = require("../services/quiz.service");
 const { isValidObjectId } = require("../utils/validation");
 
-const stripAnswerKeys = (quiz) => {
-  const plain = typeof quiz.toObject === "function" ? quiz.toObject() : quiz;
-  return {
-    _id: plain._id,
-    course: plain.course,
-    title: plain.title,
-    passingScore: plain.passingScore,
-    questions: (plain.questions || []).map((q) => ({
-      _id: q._id,
-      question: q.question,
-      options: q.options,
-    })),
-    createdAt: plain.createdAt,
-    updatedAt: plain.updatedAt,
-  };
-};
-
-// ===============================
-// CREATE / UPDATE QUIZ (Teacher Owner)
-// ===============================
-const createQuiz = async (req, res) => {
+const createQuiz = async (req, res, next) => {
   try {
     const { courseId, title, questions, passingScore } = req.body || {};
 
@@ -32,14 +17,18 @@ const createQuiz = async (req, res) => {
       return res.status(400).json({ message: "Valid courseId is required" });
     }
 
-    const trimmedTitle = typeof title === "string" ? title.trim() : "";
-    if (!trimmedTitle || !Array.isArray(questions) || questions.length === 0) {
-      return res.status(400).json({
-        message: "Course, title, and questions are required",
-      });
-    }
+    const normalized = validateAndNormalizeQuizPayload({
+      title,
+      questions,
+      passingScore,
+    });
 
-    const course = await Course.findOne({ _id: courseId, isDeleted: { $ne: true } });
+    const course = await Course.findOne({
+      _id: courseId,
+      isDeleted: { $ne: true },
+    })
+      .select("_id createdBy")
+      .lean();
     if (!course) {
       return res.status(404).json({ message: "Course not found" });
     }
@@ -50,69 +39,25 @@ const createQuiz = async (req, res) => {
       });
     }
 
-    const parsedPassingScore =
-      passingScore === undefined || passingScore === null || passingScore === ""
-        ? 60
-        : Number(passingScore);
-
-    if (
-      !Number.isFinite(parsedPassingScore) ||
-      parsedPassingScore < 0 ||
-      parsedPassingScore > 100
-    ) {
-      return res.status(400).json({
-        message: "Passing score must be between 0 and 100",
-      });
-    }
-
-    const normalizedQuestions = [];
-    for (const q of questions) {
-      const qText = typeof q?.question === "string" ? q.question.trim() : "";
-      const options = Array.isArray(q?.options)
-        ? q.options.map((opt) => (typeof opt === "string" ? opt.trim() : ""))
-        : [];
-      const correctAnswer = Number(q?.correctAnswer);
-
-      if (
-        !qText ||
-        options.length < 2 ||
-        options.some((opt) => !opt) ||
-        !Number.isInteger(correctAnswer) ||
-        correctAnswer < 0 ||
-        correctAnswer >= options.length
-      ) {
-        return res.status(400).json({
-          message: "Each question must be complete and valid",
-        });
-      }
-
-      normalizedQuestions.push({
-        question: qText,
-        options,
-        correctAnswer,
-      });
-    }
-
     const quiz = await Quiz.findOneAndUpdate(
       { course: courseId },
       {
         course: courseId,
-        title: trimmedTitle,
-        questions: normalizedQuestions,
-        passingScore: Math.round(parsedPassingScore),
+        ...normalized,
       },
-      { new: true, upsert: true, setDefaultsOnInsert: true }
+      {
+        returnDocument: "after",
+        upsert: true,
+        setDefaultsOnInsert: true,
+      }
     );
 
     res.status(201).json(quiz);
-  } catch {
-    res.status(500).json({ message: "Failed to save quiz" });
+  } catch (error) {
+    next(error);
   }
 };
 
-// ===============================
-// DELETE QUIZ (Teacher Owner)
-// ===============================
 const deleteQuiz = async (req, res) => {
   try {
     const { courseId } = req.params;
@@ -121,7 +66,12 @@ const deleteQuiz = async (req, res) => {
       return res.status(400).json({ message: "Invalid course ID" });
     }
 
-    const course = await Course.findOne({ _id: courseId, isDeleted: { $ne: true } });
+    const course = await Course.findOne({
+      _id: courseId,
+      isDeleted: { $ne: true },
+    })
+      .select("_id createdBy")
+      .lean();
     if (!course) {
       return res.status(404).json({ message: "Course not found" });
     }
@@ -145,9 +95,6 @@ const deleteQuiz = async (req, res) => {
   }
 };
 
-// ===============================
-// GET QUIZ BY COURSE (Role-aware)
-// ===============================
 const getQuizByCourse = async (req, res) => {
   try {
     const { courseId } = req.params;
@@ -159,7 +106,9 @@ const getQuizByCourse = async (req, res) => {
     const course = await Course.findOne({
       _id: courseId,
       isDeleted: { $ne: true },
-    }).select("createdBy isPublished");
+    })
+      .select("createdBy isPublished")
+      .lean();
     if (!course) {
       return res.status(404).json({ message: "Course not found" });
     }
@@ -178,7 +127,9 @@ const getQuizByCourse = async (req, res) => {
       const enrollment = await Enrollment.findOne({
         student: req.user.id,
         course: courseId,
-      }).select("_id");
+      })
+        .select("_id")
+        .lean();
 
       if (!enrollment) {
         return res.status(403).json({
@@ -189,12 +140,11 @@ const getQuizByCourse = async (req, res) => {
       return res.status(403).json({ message: "Access denied" });
     }
 
-    const quiz = await Quiz.findOne({ course: courseId });
+    const quiz = await Quiz.findOne({ course: courseId }).lean();
     if (!quiz) {
       return res.status(404).json({ message: "Quiz not found" });
     }
 
-    // Never expose correctAnswer to students.
     if (req.user.role === "student") {
       return res.json(stripAnswerKeys(quiz));
     }
@@ -205,10 +155,7 @@ const getQuizByCourse = async (req, res) => {
   }
 };
 
-// ===============================
-// SUBMIT QUIZ (Enrolled Student)
-// ===============================
-const submitQuiz = async (req, res) => {
+const submitQuiz = async (req, res, next) => {
   try {
     const { quizId, answers } = req.body || {};
 
@@ -216,11 +163,7 @@ const submitQuiz = async (req, res) => {
       return res.status(400).json({ message: "Valid quizId is required" });
     }
 
-    if (!Array.isArray(answers)) {
-      return res.status(400).json({ message: "Answers must be an array" });
-    }
-
-    const quiz = await Quiz.findById(quizId);
+    const quiz = await Quiz.findById(quizId).lean();
     if (!quiz) {
       return res.status(404).json({ message: "Quiz not found" });
     }
@@ -228,7 +171,9 @@ const submitQuiz = async (req, res) => {
     const course = await Course.findOne({
       _id: quiz.course,
       isDeleted: { $ne: true },
-    }).select("isPublished");
+    })
+      .select("isPublished")
+      .lean();
     if (!course || !course.isPublished) {
       return res.status(404).json({ message: "Course is not available" });
     }
@@ -236,7 +181,9 @@ const submitQuiz = async (req, res) => {
     const enrollment = await Enrollment.findOne({
       student: req.user.id,
       course: quiz.course,
-    }).select("_id");
+    })
+      .select("_id")
+      .lean();
 
     if (!enrollment) {
       return res.status(403).json({
@@ -244,37 +191,10 @@ const submitQuiz = async (req, res) => {
       });
     }
 
-    if (answers.length !== quiz.questions.length) {
-      return res.status(400).json({
-        message: "You must submit one answer for each question",
-      });
-    }
-
-    let score = 0;
-
-    for (let index = 0; index < quiz.questions.length; index++) {
-      const q = quiz.questions[index];
-      const submitted = answers[index];
-
-      if (
-        !Number.isInteger(submitted) ||
-        submitted < 0 ||
-        submitted >= q.options.length
-      ) {
-        return res.status(400).json({
-          message: `Invalid answer option for question ${index + 1}`,
-        });
-      }
-
-      if (q.correctAnswer === submitted) {
-        score++;
-      }
-    }
-
-    const total = quiz.questions.length;
-    const percentage = total > 0 ? Math.round((score / total) * 100) : 0;
-    const passingScore = quiz.passingScore ?? 60;
-    const passed = percentage >= passingScore;
+    const { score, total, percentage, passed } = scoreQuizSubmission(
+      quiz,
+      answers
+    );
 
     const attempt = await QuizAttempt.create({
       student: req.user.id,
@@ -294,8 +214,8 @@ const submitQuiz = async (req, res) => {
       percentage,
       passed,
     });
-  } catch {
-    res.status(500).json({ message: "Failed to submit quiz" });
+  } catch (error) {
+    next(error);
   }
 };
 
@@ -310,7 +230,9 @@ const getMyQuizAttempts = async (req, res) => {
     const enrollment = await Enrollment.findOne({
       student: req.user.id,
       course: courseId,
-    }).select("_id");
+    })
+      .select("_id")
+      .lean();
 
     if (!enrollment) {
       return res.status(403).json({
@@ -318,7 +240,7 @@ const getMyQuizAttempts = async (req, res) => {
       });
     }
 
-    const quiz = await Quiz.findOne({ course: courseId }).select("_id");
+    const quiz = await Quiz.findOne({ course: courseId }).select("_id").lean();
     if (!quiz) {
       return res.json([]);
     }
@@ -326,7 +248,9 @@ const getMyQuizAttempts = async (req, res) => {
     const attempts = await QuizAttempt.find({
       student: req.user.id,
       quiz: quiz._id,
-    }).sort({ createdAt: -1 });
+    })
+      .sort({ createdAt: -1 })
+      .lean();
 
     res.json(attempts);
   } catch {

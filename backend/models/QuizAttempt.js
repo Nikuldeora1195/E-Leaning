@@ -21,4 +21,7 @@ const quizAttemptSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+quizAttemptSchema.index({ student: 1, quiz: 1, createdAt: -1 });
+quizAttemptSchema.index({ quiz: 1 });
+
 module.exports = mongoose.model("QuizAttempt", quizAttemptSchema);

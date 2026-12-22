@@ -40,4 +40,7 @@ const userSchema = new mongoose.Schema(
   }
 );
 
+userSchema.index({ role: 1, isActive: 1 });
+userSchema.index({ teacherRequestStatus: 1 });
+
 module.exports = mongoose.model("User", userSchema);

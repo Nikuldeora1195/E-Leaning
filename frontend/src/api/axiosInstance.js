@@ -36,4 +36,14 @@ axiosInstance.interceptors.response.use(
   }
 );
 
+export const getErrorMessage = (error, fallback = "Something went wrong") => {
+  if (error?.response?.data?.message) {
+    return error.response.data.message;
+  }
+  if (!error?.response) {
+    return "Unable to reach the server. Please try again in a moment.";
+  }
+  return fallback;
+};
+
 export default axiosInstance;

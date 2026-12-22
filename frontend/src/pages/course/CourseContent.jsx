@@ -1,9 +1,12 @@
-import { useContext, useEffect, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import { AuthContext } from "../../context/AuthContext";
 import ConfirmModal from "../../components/ui/ConfirmModal";
+import { EmptyState, LoadingSpinner } from "../../components/ui/StateBlocks";
+import SectionAccordion from "../../components/course/SectionAccordion";
 import usePageTitle from "../../utils/usePageTitle";
+import { getErrorMessage } from "../../api/axiosInstance";
 import {
   createLesson,
   createSection,
@@ -14,65 +17,14 @@ import {
   updateSection,
   uploadMedia,
 } from "../../api/contentApi";
-import { completeLesson, getMyEnrollments, getQuizByCourse } from "../../api/courseApi";
+import {
+  completeLesson,
+  getMyEnrollments,
+  getQuizByCourse,
+} from "../../api/courseApi";
 import QuizSection from "../student/QuizSection";
 
 const blankLesson = { title: "", content: "", imageUrl: "", videoUrl: "" };
-
-const getEmbedUrl = (url = "") => {
-  try {
-    const parsed = new URL(url);
-    if (parsed.hostname.includes("youtu.be")) {
-      return `https://www.youtube.com/embed/${parsed.pathname.replace("/", "")}`;
-    }
-    if (parsed.hostname.includes("youtube.com")) {
-      const id = parsed.searchParams.get("v");
-      if (id) return `https://www.youtube.com/embed/${id}`;
-      if (parsed.pathname.includes("/embed/")) return url;
-    }
-  } catch {
-    // Invalid URL format, return empty string
-  }
-  return "";
-};
-
-const MediaPreview = ({ item }) => {
-  const embedUrl = getEmbedUrl(item.videoUrl);
-
-  return (
-    <div className="space-y-4">
-      {item.videoUrl && (
-        <div className="overflow-hidden rounded-3xl border border-[#ece8f7] bg-white">
-          {embedUrl ? (
-            <iframe
-              className="h-72 w-full"
-              src={embedUrl}
-              title="Lesson Video"
-              frameBorder="0"
-              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-              allowFullScreen
-            ></iframe>
-          ) : (
-            <video controls className="h-72 w-full bg-black object-contain">
-              <source src={item.videoUrl} />
-              Your browser does not support the video tag.
-            </video>
-          )}
-        </div>
-      )}
-      {item.imageUrl && (
-        <img
-          src={item.imageUrl}
-          alt={item.title || "Lesson media"}
-          className="max-h-105 w-full rounded-3xl border border-[#ece8f7] object-cover"
-          onError={(e) => {
-            e.target.style.display = "none";
-          }}
-        />
-      )}
-    </div>
-  );
-};
 
 const CourseContent = () => {
   usePageTitle("Course Content | LearnMax");
@@ -82,6 +34,7 @@ const CourseContent = () => {
   const isTeacher = user?.role === "teacher";
   const isStudent = user?.role === "student";
   const isAdmin = user?.role === "admin";
+  const requestSeqRef = useRef(0);
 
   const [sections, setSections] = useState([]);
   const [expanded, setExpanded] = useState(new Set());
@@ -99,7 +52,10 @@ const CourseContent = () => {
   const [busyId, setBusyId] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(null);
 
-  const totalLessons = sections.reduce((sum, section) => sum + section.lessons.length, 0);
+  const totalLessons = sections.reduce(
+    (sum, section) => sum + section.lessons.length,
+    0
+  );
 
   const syncDrafts = (contentSections) => {
     setDraftLessons((current) => {
@@ -111,15 +67,20 @@ const CourseContent = () => {
     });
   };
 
-  const loadContent = async () => {
+  const loadContent = useCallback(async () => {
+    const seq = ++requestSeqRef.current;
     try {
       setLoading(true);
       setAccessError("");
       const contentRes = await getCourseContent(courseId);
       const [quizRes, enrollRes] = await Promise.all([
         getQuizByCourse(courseId).catch(() => ({ data: null })),
-        isStudent ? getMyEnrollments().catch(() => ({ data: [] })) : Promise.resolve({ data: [] }),
+        isStudent
+          ? getMyEnrollments().catch(() => ({ data: [] }))
+          : Promise.resolve({ data: [] }),
       ]);
+
+      if (seq !== requestSeqRef.current) return;
 
       const courseSections = contentRes.data || [];
       setSections(courseSections);
@@ -128,42 +89,47 @@ const CourseContent = () => {
       setQuiz(quizRes.data || null);
 
       if (isStudent) {
-        const currentEnrollment = enrollRes.data.find((item) => item.course?._id === courseId);
+        const currentEnrollment = (enrollRes.data || []).find(
+          (item) => item.course?._id === courseId
+        );
         setCompletedLessons(
-          (currentEnrollment?.completedLessons || []).map((lessonId) => lessonId.toString())
+          (currentEnrollment?.completedLessons || []).map((id) => id.toString())
         );
         setProgress(currentEnrollment?.progress || 0);
       }
     } catch (error) {
-      if (error.response?.status === 401) {
-        toast.error("Your session expired. Please log in again.");
-      } else if (error.response?.status === 403 || error.response?.status === 404) {
-        const msg =
-          error.response?.data?.message ||
-          "You do not have access to this course content.";
-        setAccessError(msg);
+      if (seq !== requestSeqRef.current) return;
+      const status = error.response?.status;
+      if (status === 403 || status === 404) {
+        setAccessError(
+          getErrorMessage(
+            error,
+            "You do not have access to this course content."
+          )
+        );
         setSections([]);
         setQuiz(null);
-      } else if (!error.response) {
-        toast.error("Backend is not reachable. Make sure the local server is running.");
       } else {
-        toast.error(error.response?.data?.message || "Failed to load course content");
+        toast.error(getErrorMessage(error, "Failed to load course content"));
       }
     } finally {
-      setLoading(false);
+      if (seq === requestSeqRef.current) {
+        setLoading(false);
+      }
     }
-  };
+  }, [courseId, isStudent]);
 
   useEffect(() => {
     loadContent();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [courseId, isStudent]);
+  }, [loadContent]);
 
   const toggleSection = (id) => {
-    const next = new Set(expanded);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    setExpanded(next);
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
   };
 
   const setDraftField = (sectionId, field, value) => {
@@ -173,41 +139,20 @@ const CourseContent = () => {
     }));
   };
 
-  const uploadDraftFile = async (sectionId, field, file) => {
+  const uploadFile = async (file, field, onSuccess) => {
     if (!file) return;
-
     const toastId = toast.loading(
       field === "imageUrl" ? "Uploading image..." : "Uploading video..."
     );
-
     try {
       const res = await uploadMedia(file);
-      setDraftField(sectionId, field, res.data.url);
-      toast.success(field === "imageUrl" ? "Image uploaded" : "Video uploaded", {
-        id: toastId,
-      });
+      onSuccess(res.data.url);
+      toast.success(
+        field === "imageUrl" ? "Image uploaded" : "Video uploaded",
+        { id: toastId }
+      );
     } catch (error) {
-      toast.error(error.response?.data?.message || "Failed to upload file", {
-        id: toastId,
-      });
-    }
-  };
-
-  const uploadEditFile = async (field, file) => {
-    if (!file) return;
-
-    const toastId = toast.loading(
-      field === "imageUrl" ? "Uploading image..." : "Uploading video..."
-    );
-
-    try {
-      const res = await uploadMedia(file);
-      setEditLesson((prev) => ({ ...prev, [field]: res.data.url }));
-      toast.success(field === "imageUrl" ? "Image uploaded" : "Video uploaded", {
-        id: toastId,
-      });
-    } catch (error) {
-      toast.error(error.response?.data?.message || "Failed to upload file", {
+      toast.error(getErrorMessage(error, "Failed to upload file"), {
         id: toastId,
       });
     }
@@ -223,7 +168,9 @@ const CourseContent = () => {
       toast.success("Section added", { id: toastId });
       await loadContent();
     } catch (error) {
-      toast.error(error.response?.data?.message || "Failed to add section", { id: toastId });
+      toast.error(getErrorMessage(error, "Failed to add section"), {
+        id: toastId,
+      });
     } finally {
       setBusyId("");
     }
@@ -240,7 +187,9 @@ const CourseContent = () => {
       toast.success("Section updated", { id: toastId });
       await loadContent();
     } catch (error) {
-      toast.error(error.response?.data?.message || "Failed to update section", { id: toastId });
+      toast.error(getErrorMessage(error, "Failed to update section"), {
+        id: toastId,
+      });
     } finally {
       setBusyId("");
     }
@@ -255,7 +204,9 @@ const CourseContent = () => {
       setConfirmDelete(null);
       await loadContent();
     } catch (error) {
-      toast.error(error.response?.data?.message || "Failed to delete section", { id: toastId });
+      toast.error(getErrorMessage(error, "Failed to delete section"), {
+        id: toastId,
+      });
     } finally {
       setBusyId("");
     }
@@ -280,7 +231,9 @@ const CourseContent = () => {
       toast.success("Lesson added", { id: toastId });
       await loadContent();
     } catch (error) {
-      toast.error(error.response?.data?.message || "Failed to add lesson", { id: toastId });
+      toast.error(getErrorMessage(error, "Failed to add lesson"), {
+        id: toastId,
+      });
     } finally {
       setBusyId("");
     }
@@ -314,7 +267,9 @@ const CourseContent = () => {
       toast.success("Lesson updated", { id: toastId });
       await loadContent();
     } catch (error) {
-      toast.error(error.response?.data?.message || "Failed to update lesson", { id: toastId });
+      toast.error(getErrorMessage(error, "Failed to update lesson"), {
+        id: toastId,
+      });
     } finally {
       setBusyId("");
     }
@@ -333,7 +288,9 @@ const CourseContent = () => {
       setConfirmDelete(null);
       await loadContent();
     } catch (error) {
-      toast.error(error.response?.data?.message || "Failed to delete lesson", { id: toastId });
+      toast.error(getErrorMessage(error, "Failed to delete lesson"), {
+        id: toastId,
+      });
     } finally {
       setBusyId("");
     }
@@ -343,20 +300,23 @@ const CourseContent = () => {
     const toastId = toast.loading("Marking lesson complete...");
     try {
       const res = await completeLesson(lessonId);
-      setCompletedLessons((res.data.completedLessons || []).map((item) => item.toString()));
+      setCompletedLessons(
+        (res.data.completedLessons || []).map((item) => item.toString())
+      );
       setProgress(res.data.progress || 0);
       toast.success("Lesson completed", { id: toastId });
     } catch (error) {
-      toast.error(error.response?.data?.message || "Failed to mark lesson as complete", {
-        id: toastId,
-      });
+      toast.error(
+        getErrorMessage(error, "Failed to mark lesson as complete"),
+        { id: toastId }
+      );
     }
   };
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#f8f7fb]">
-        <div className="h-12 w-12 animate-spin rounded-full border-4 border-[#e7e0fb] border-t-[#6d28d9]"></div>
+      <div className="min-h-screen bg-[#f8f7fb]">
+        <LoadingSpinner className="min-h-screen" />
       </div>
     );
   }
@@ -373,6 +333,7 @@ const CourseContent = () => {
           </h1>
           <p className="mt-3 text-sm leading-7 text-[#6b6680]">{accessError}</p>
           <button
+            type="button"
             onClick={() => navigate(-1)}
             className="mt-8 rounded-full bg-[#6d28d9] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#5b21b6]"
           >
@@ -419,6 +380,7 @@ const CourseContent = () => {
                 Course Details
               </Link>
               <button
+                type="button"
                 onClick={() => navigate(-1)}
                 className="rounded-full border border-[#d9cff6] bg-white px-5 py-3 text-sm font-semibold text-[#6d28d9] transition hover:bg-[#f7f3ff]"
               >
@@ -426,6 +388,7 @@ const CourseContent = () => {
               </button>
               {quiz && isStudent && (
                 <button
+                  type="button"
                   onClick={() => navigate(`/courses/${courseId}/quiz`)}
                   className="rounded-full bg-[#6d28d9] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#5b21b6]"
                 >
@@ -434,19 +397,26 @@ const CourseContent = () => {
               )}
             </div>
           </div>
+
           <div className="mt-8 grid gap-4 md:grid-cols-3">
             <div className="rounded-3xl bg-white/90 p-5">
               <p className="text-sm text-[#7a7392]">Sections</p>
-              <p className="mt-2 text-3xl font-semibold text-[#1f1637]">{sections.length}</p>
+              <p className="mt-2 text-3xl font-semibold text-[#1f1637]">
+                {sections.length}
+              </p>
             </div>
             <div className="rounded-3xl bg-white/90 p-5">
               <p className="text-sm text-[#7a7392]">Lessons</p>
-              <p className="mt-2 text-3xl font-semibold text-[#1f1637]">{totalLessons}</p>
+              <p className="mt-2 text-3xl font-semibold text-[#1f1637]">
+                {totalLessons}
+              </p>
             </div>
             <div className="rounded-3xl bg-white/90 p-5">
-              <p className="text-sm text-[#7a7392]">{isStudent ? "Progress" : "Status"}</p>
+              <p className="text-sm text-[#7a7392]">
+                {isStudent ? "Progress" : "Mode"}
+              </p>
               <p className="mt-2 text-3xl font-semibold text-[#1f1637]">
-                {isStudent ? `${progress}%` : "Ready"}
+                {isStudent ? `${progress}%` : isAdmin ? "Read-Only" : "Edit"}
               </p>
             </div>
           </div>
@@ -458,10 +428,15 @@ const CourseContent = () => {
               <span className="text-[#6b6680]">
                 {completedLessons.length} of {totalLessons} lessons completed
               </span>
-              <span className="font-semibold text-[#1f1637]">{progress}% complete</span>
+              <span className="font-semibold text-[#1f1637]">
+                {progress}% complete
+              </span>
             </div>
             <div className="mt-4 h-3 rounded-full bg-[#ece8f7]">
-              <div className="h-3 rounded-full bg-[#6d28d9]" style={{ width: `${progress}%` }}></div>
+              <div
+                className="h-3 rounded-full bg-[#6d28d9]"
+                style={{ width: `${progress}%` }}
+              ></div>
             </div>
           </section>
         )}
@@ -469,9 +444,11 @@ const CourseContent = () => {
         {isTeacher && (
           <section className="grid gap-6 xl:grid-cols-[0.9fr_1.4fr]">
             <div className="rounded-[28px] border border-[#ece8f7] bg-white p-6 shadow-sm">
-              <h2 className="text-2xl font-semibold text-[#1f1637]">Add Section</h2>
+              <h2 className="text-2xl font-semibold text-[#1f1637]">
+                Add Section
+              </h2>
               <p className="mt-2 text-sm leading-6 text-[#6b6680]">
-                Create simple, clear sections before adding detailed lessons.
+                Create clear sections before adding detailed lessons.
               </p>
               <div className="mt-5 space-y-4">
                 <input
@@ -482,6 +459,7 @@ const CourseContent = () => {
                   className="w-full rounded-2xl border border-[#ddd6f3] px-4 py-3 text-sm text-[#1f1637] outline-none transition focus:border-[#6d28d9]"
                 />
                 <button
+                  type="button"
                   onClick={handleAddSection}
                   disabled={busyId === "add-section"}
                   className="w-full rounded-full bg-[#6d28d9] py-3 text-sm font-semibold text-white transition hover:bg-[#5b21b6] disabled:opacity-70"
@@ -491,7 +469,9 @@ const CourseContent = () => {
               </div>
             </div>
             <div className="rounded-[28px] border border-[#ece8f7] bg-white p-6 shadow-sm">
-              <h2 className="text-2xl font-semibold text-[#1f1637]">Content Style</h2>
+              <h2 className="text-2xl font-semibold text-[#1f1637]">
+                Content Style
+              </h2>
               <div className="mt-5 grid gap-4 sm:grid-cols-3">
                 <div className="rounded-[22px] bg-[#faf8ff] p-4 text-sm leading-6 text-[#6b6680]">
                   <p className="font-semibold text-[#1f1637]">Readable notes</p>
@@ -511,329 +491,94 @@ const CourseContent = () => {
         )}
 
         {sections.length === 0 ? (
-          <section className="rounded-[28px] border border-dashed border-[#ddd6f3] bg-white px-6 py-20 text-center shadow-sm">
-            <h2 className="text-2xl font-semibold text-[#1f1637]">No content yet</h2>
-            <p className="mt-2 text-sm text-[#6b6680]">
-              {isTeacher ? "Add a section and start building lessons." : "This course has no content yet."}
-            </p>
-          </section>
+          <EmptyState
+            title="No content yet"
+            description={
+              isTeacher
+                ? "Add a section and start building lessons."
+                : "This course has no content yet."
+            }
+          />
         ) : (
           <section className="space-y-6">
-            {sections.map((section, sectionIndex) => {
-              const isOpen = expanded.has(section._id);
-              const sectionProgress =
-                section.lessons.length > 0
-                  ? Math.round(
-                      (section.lessons.filter((lesson) => completedLessons.includes(lesson._id)).length /
-                        section.lessons.length) *
-                        100
-                    )
-                  : 0;
-              const draft = draftLessons[section._id] || blankLesson;
-
-              return (
-                <article
-                  key={section._id}
-                  className="overflow-hidden rounded-[30px] border border-[#ece8f7] bg-white shadow-sm"
-                >
-                  <div className="border-b border-[#f1edfb] bg-[#fcfbff] px-6 py-5">
-                    <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-                      <button
-                        type="button"
-                        onClick={() => toggleSection(section._id)}
-                        className="flex min-w-0 flex-1 items-center gap-4 text-left"
-                      >
-                        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#6d28d9] text-white">
-                          {sectionIndex + 1}
-                        </div>
-                        <div className="min-w-0">
-                          <h2 className="truncate text-xl font-semibold text-[#1f1637]">{section.title}</h2>
-                          <p className="mt-1 text-sm text-[#6b6680]">
-                            {section.lessons.length} lessons
-                            {isStudent && section.lessons.length > 0 && <> . {sectionProgress}% done</>}
-                          </p>
-                        </div>
-                      </button>
-                      <div className="flex flex-wrap items-center gap-3">
-                        {isTeacher && (
-                          <>
-                            <button
-                              onClick={() => {
-                                setEditSectionId(section._id);
-                                setEditSectionTitle(section.title);
-                              }}
-                              className="rounded-full border border-[#ddd6f3] px-4 py-2 text-sm font-semibold text-[#4f4864] transition hover:bg-white"
-                            >
-                              Edit Section
-                            </button>
-                            <button
-                              onClick={() =>
-                                setConfirmDelete({
-                                  type: "section",
-                                  id: section._id,
-                                  title: section.title,
-                                })
-                              }
-                              disabled={busyId === section._id}
-                              className="rounded-full border border-[#f2c5c5] px-4 py-2 text-sm font-semibold text-[#b42318] transition hover:bg-[#fff5f5] disabled:opacity-70"
-                            >
-                              Delete Section
-                            </button>
-                          </>
-                        )}
-                        <button
-                          onClick={() => toggleSection(section._id)}
-                          className="rounded-full border border-[#ddd6f3] px-4 py-2 text-sm font-semibold text-[#6d28d9] transition hover:bg-white"
-                        >
-                          {isOpen ? "Hide" : "Open"}
-                        </button>
-                      </div>
-                    </div>
-                    {editSectionId === section._id && isTeacher && (
-                      <div className="mt-4 flex flex-col gap-3 sm:flex-row">
-                        <input
-                          type="text"
-                          value={editSectionTitle}
-                          onChange={(e) => setEditSectionTitle(e.target.value)}
-                          className="flex-1 rounded-2xl border border-[#ddd6f3] px-4 py-3 text-sm text-[#1f1637] outline-none transition focus:border-[#6d28d9]"
-                        />
-                        <button
-                          onClick={() => handleUpdateSection(section._id)}
-                          className="rounded-full bg-[#6d28d9] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#5b21b6]"
-                        >
-                          Save
-                        </button>
-                        <button
-                          onClick={() => {
-                            setEditSectionId("");
-                            setEditSectionTitle("");
-                          }}
-                          className="rounded-full border border-[#ddd6f3] px-5 py-3 text-sm font-semibold text-[#4f4864] transition hover:bg-white"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                  {isOpen && (
-                    <div className="space-y-6 p-6">
-                      {section.lessons.map((lesson) => {
-                        const done = completedLessons.includes(lesson._id);
-                        const editing = editLessonId === lesson._id;
-
-                        return (
-                          <div key={lesson._id} className="rounded-[28px] border border-[#ece8f7] bg-[#fcfbff]">
-                            <div className="flex flex-col gap-4 border-b border-[#ece8f7] bg-white px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
-                              <div>
-                                <div className="flex flex-wrap items-center gap-3">
-                                  <h3 className="text-xl font-semibold text-[#1f1637]">{lesson.title}</h3>
-                                  {isStudent && (
-                                    <span
-                                      className={`rounded-full px-3 py-1 text-xs font-semibold ${
-                                        done ? "bg-[#e8fbef] text-[#18794e]" : "bg-[#f4f0ff] text-[#6d28d9]"
-                                      }`}
-                                    >
-                                      {done ? "Completed" : "Pending"}
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-                              <div className="flex flex-wrap gap-3">
-                                {isTeacher && (
-                                  <>
-                                    <button
-                                      onClick={() => startEditLesson(lesson)}
-                                      className="rounded-full border border-[#ddd6f3] px-4 py-2 text-sm font-semibold text-[#4f4864] transition hover:bg-white"
-                                    >
-                                      Edit Lesson
-                                    </button>
-                                    <button
-                                      onClick={() =>
-                                        setConfirmDelete({
-                                          type: "lesson",
-                                          id: lesson._id,
-                                          title: lesson.title,
-                                        })
-                                      }
-                                      disabled={busyId === lesson._id}
-                                      className="rounded-full border border-[#f2c5c5] px-4 py-2 text-sm font-semibold text-[#b42318] transition hover:bg-[#fff5f5] disabled:opacity-70"
-                                    >
-                                      Delete Lesson
-                                    </button>
-                                  </>
-                                )}
-                                {isStudent && (
-                                  <button
-                                    onClick={() => handleCompleteLesson(lesson._id)}
-                                    disabled={done}
-                                    className={`rounded-full px-5 py-2.5 text-sm font-semibold transition ${
-                                      done ? "cursor-default bg-[#e8fbef] text-[#18794e]" : "bg-[#6d28d9] text-white hover:bg-[#5b21b6]"
-                                    }`}
-                                  >
-                                    {done ? "Completed" : "Mark Complete"}
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-
-                            <div className="space-y-5 p-5 sm:p-6">
-                              {editing ? (
-                                <>
-                                  <div className="grid gap-4 md:grid-cols-2">
-                                    <input
-                                      type="text"
-                                      value={editLesson.title}
-                                      onChange={(e) => setEditLesson((prev) => ({ ...prev, title: e.target.value }))}
-                                      placeholder="Lesson title"
-                                      className="rounded-2xl border border-[#ddd6f3] px-4 py-3 text-sm text-[#1f1637] outline-none transition focus:border-[#6d28d9]"
-                                    />
-                                    <input
-                                      type="text"
-                                      value={editLesson.videoUrl}
-                                      onChange={(e) => setEditLesson((prev) => ({ ...prev, videoUrl: e.target.value }))}
-                                      placeholder="YouTube or direct video URL"
-                                      className="rounded-2xl border border-[#ddd6f3] px-4 py-3 text-sm text-[#1f1637] outline-none transition focus:border-[#6d28d9]"
-                                    />
-                                  </div>
-                                  <textarea
-                                    rows={8}
-                                    value={editLesson.content}
-                                    onChange={(e) => setEditLesson((prev) => ({ ...prev, content: e.target.value }))}
-                                    className="w-full resize-none rounded-3xl border border-[#ddd6f3] px-5 py-4 font-serif text-[16px] leading-8 text-[#433b5d] outline-none transition focus:border-[#6d28d9]"
-                                  />
-                                  <div className="grid gap-4 md:grid-cols-2">
-                                    <input
-                                      type="text"
-                                      value={editLesson.imageUrl}
-                                      onChange={(e) => setEditLesson((prev) => ({ ...prev, imageUrl: e.target.value }))}
-                                      placeholder="Direct image URL"
-                                      className="rounded-2xl border border-[#ddd6f3] px-4 py-3 text-sm text-[#1f1637] outline-none transition focus:border-[#6d28d9]"
-                                    />
-                                    <div className="grid gap-3 sm:grid-cols-2">
-                                      <label className="cursor-pointer rounded-2xl border border-dashed border-[#d7caf8] bg-white px-4 py-3 text-center text-sm font-medium text-[#6d28d9] transition hover:bg-[#f7f3ff]">
-                                        Upload Image
-                                        <input type="file" accept="image/*" className="hidden" onChange={(e) => uploadEditFile("imageUrl", e.target.files?.[0])} />
-                                      </label>
-                                      <label className="cursor-pointer rounded-2xl border border-dashed border-[#d7caf8] bg-white px-4 py-3 text-center text-sm font-medium text-[#6d28d9] transition hover:bg-[#f7f3ff]">
-                                        Upload Video
-                                        <input type="file" accept="video/*" className="hidden" onChange={(e) => uploadEditFile("videoUrl", e.target.files?.[0])} />
-                                      </label>
-                                    </div>
-                                  </div>
-                                  {(editLesson.imageUrl || editLesson.videoUrl) && <MediaPreview item={editLesson} />}
-                                  <div className="flex flex-wrap gap-3">
-                                    <button
-                                      onClick={handleUpdateLesson}
-                                      disabled={busyId === editLessonId}
-                                      className="rounded-full bg-[#6d28d9] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#5b21b6] disabled:opacity-70"
-                                    >
-                                      Save Lesson
-                                    </button>
-                                    <button
-                                      onClick={() => {
-                                        setEditLessonId("");
-                                        setEditLesson(blankLesson);
-                                      }}
-                                      className="rounded-full border border-[#ddd6f3] px-5 py-3 text-sm font-semibold text-[#4f4864] transition hover:bg-white"
-                                    >
-                                      Cancel
-                                    </button>
-                                  </div>
-                                </>
-                              ) : (
-                                <>
-                                  <div className="rounded-3xl bg-white p-5">
-                                    <p className="font-serif text-[17px] leading-8 text-[#433b5d]">{lesson.content}</p>
-                                  </div>
-                                  <MediaPreview item={lesson} />
-                                </>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                      {section.lessons.length === 0 && (
-                        <div className="rounded-3xl bg-[#fcfbff] px-5 py-8 text-center text-sm text-[#6b6680]">
-                          No lessons in this section yet.
-                        </div>
-                      )}
-
-                      {isTeacher && (
-                        <div className="rounded-[28px] border border-dashed border-[#d7caf8] bg-[#faf8ff] p-6">
-                          <h3 className="text-xl font-semibold text-[#1f1637]">Add Lesson</h3>
-                          <div className="mt-5 space-y-4">
-                            <div className="grid gap-4 md:grid-cols-2">
-                              <input
-                                type="text"
-                                value={draft.title}
-                                onChange={(e) => setDraftField(section._id, "title", e.target.value)}
-                                placeholder="Lesson title"
-                                className="rounded-2xl border border-[#ddd6f3] px-4 py-3 text-sm text-[#1f1637] outline-none transition focus:border-[#6d28d9]"
-                              />
-                              <input
-                                type="text"
-                                value={draft.videoUrl}
-                                onChange={(e) => setDraftField(section._id, "videoUrl", e.target.value)}
-                                placeholder="YouTube or direct video URL"
-                                className="rounded-2xl border border-[#ddd6f3] px-4 py-3 text-sm text-[#1f1637] outline-none transition focus:border-[#6d28d9]"
-                              />
-                            </div>
-                            <textarea
-                              rows={7}
-                              value={draft.content}
-                              onChange={(e) => setDraftField(section._id, "content", e.target.value)}
-                              placeholder="Write simple lesson notes"
-                              className="w-full resize-none rounded-3xl border border-[#ddd6f3] px-5 py-4 font-serif text-[16px] leading-8 text-[#433b5d] outline-none transition focus:border-[#6d28d9]"
-                            />
-                            <div className="grid gap-4 md:grid-cols-2">
-                              <input
-                                type="text"
-                                value={draft.imageUrl}
-                                onChange={(e) => setDraftField(section._id, "imageUrl", e.target.value)}
-                                placeholder="Direct image URL"
-                                className="rounded-2xl border border-[#ddd6f3] px-4 py-3 text-sm text-[#1f1637] outline-none transition focus:border-[#6d28d9]"
-                              />
-                              <div className="grid gap-3 sm:grid-cols-2">
-                                <label className="cursor-pointer rounded-2xl border border-dashed border-[#d7caf8] bg-white px-4 py-3 text-center text-sm font-medium text-[#6d28d9] transition hover:bg-[#f7f3ff]">
-                                  Upload Image
-                                  <input type="file" accept="image/*" className="hidden" onChange={(e) => uploadDraftFile(section._id, "imageUrl", e.target.files?.[0])} />
-                                </label>
-                                <label className="cursor-pointer rounded-2xl border border-dashed border-[#d7caf8] bg-white px-4 py-3 text-center text-sm font-medium text-[#6d28d9] transition hover:bg-[#f7f3ff]">
-                                  Upload Video
-                                  <input type="file" accept="video/*" className="hidden" onChange={(e) => uploadDraftFile(section._id, "videoUrl", e.target.files?.[0])} />
-                                </label>
-                              </div>
-                            </div>
-                            {(draft.imageUrl || draft.videoUrl) && <MediaPreview item={draft} />}
-                            <div className="flex flex-wrap gap-3">
-                              <button
-                                onClick={() => handleAddLesson(section._id)}
-                                disabled={busyId === section._id}
-                                className="rounded-full bg-[#6d28d9] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#5b21b6] disabled:opacity-70"
-                              >
-                                {busyId === section._id ? "Saving..." : "Add Lesson"}
-                              </button>
-                              <button
-                                onClick={() => setDraftLessons((prev) => ({ ...prev, [section._id]: { ...blankLesson } }))}
-                                className="rounded-full border border-[#ddd6f3] px-6 py-3 text-sm font-semibold text-[#4f4864] transition hover:bg-white"
-                              >
-                                Clear
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </article>
-              );
-            })}
+            {sections.map((section, sectionIndex) => (
+              <SectionAccordion
+                key={section._id}
+                section={section}
+                sectionIndex={sectionIndex}
+                isOpen={expanded.has(section._id)}
+                isStudent={isStudent}
+                isTeacher={isTeacher}
+                completedLessons={completedLessons}
+                busyId={busyId}
+                editingSection={editSectionId === section._id}
+                editSectionTitle={editSectionTitle}
+                editLessonId={editLessonId}
+                editLesson={editLesson}
+                draftLesson={draftLessons[section._id] || blankLesson}
+                onToggle={toggleSection}
+                onStartEditSection={(sec) => {
+                  setEditSectionId(sec._id);
+                  setEditSectionTitle(sec.title);
+                }}
+                onEditSectionTitleChange={setEditSectionTitle}
+                onSaveSection={handleUpdateSection}
+                onCancelEditSection={() => {
+                  setEditSectionId("");
+                  setEditSectionTitle("");
+                }}
+                onRequestDeleteSection={(sec) =>
+                  setConfirmDelete({
+                    type: "section",
+                    id: sec._id,
+                    title: sec.title,
+                  })
+                }
+                onStartEditLesson={startEditLesson}
+                onEditLessonChange={(field, value) =>
+                  setEditLesson((prev) => ({ ...prev, [field]: value }))
+                }
+                onUploadEditFile={(field, file) =>
+                  uploadFile(file, field, (url) =>
+                    setEditLesson((prev) => ({ ...prev, [field]: url }))
+                  )
+                }
+                onSaveLesson={handleUpdateLesson}
+                onCancelEditLesson={() => {
+                  setEditLessonId("");
+                  setEditLesson(blankLesson);
+                }}
+                onRequestDeleteLesson={(lesson) =>
+                  setConfirmDelete({
+                    type: "lesson",
+                    id: lesson._id,
+                    title: lesson.title,
+                  })
+                }
+                onCompleteLesson={handleCompleteLesson}
+                onDraftChange={setDraftField}
+                onUploadDraftFile={(secId, field, file) =>
+                  uploadFile(file, field, (url) =>
+                    setDraftField(secId, field, url)
+                  )
+                }
+                onAddLesson={handleAddLesson}
+                onClearDraft={(secId) =>
+                  setDraftLessons((prev) => ({
+                    ...prev,
+                    [secId]: { ...blankLesson },
+                  }))
+                }
+              />
+            ))}
           </section>
         )}
 
         {quiz && (isTeacher || isAdmin) && (
           <section className="rounded-[28px] border border-[#ece8f7] bg-white p-6 shadow-sm">
-            <h2 className="text-2xl font-semibold text-[#1f1637]">Quiz Preview</h2>
+            <h2 className="text-2xl font-semibold text-[#1f1637]">
+              Quiz Preview
+            </h2>
             <div className="mt-6">
               <QuizSection quiz={quiz} />
             </div>

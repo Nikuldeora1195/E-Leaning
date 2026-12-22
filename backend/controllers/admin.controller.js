@@ -1,10 +1,16 @@
 const User = require("../models/User");
 const Course = require("../models/Course");
-const Section = require("../models/Section");
-const Lesson = require("../models/Lesson");
-const Enrollment = require("../models/Enrollment");
-const Certificate = require("../models/Certificate");
 const { softDeleteCourse } = require("../services/courseDeletion.service");
+const {
+  getAdminStatsData,
+  getEnrichedAdminCourses,
+} = require("../services/analytics.service");
+const {
+  escapeRegex,
+  parsePagination,
+  buildPaginationMeta,
+  parseSort,
+} = require("../utils/pagination");
 const { isValidObjectId, sanitizeUser } = require("../utils/validation");
 
 const ALLOWED_ROLES = new Set(["student", "teacher", "admin"]);
@@ -12,12 +18,116 @@ const ALLOWED_ROLES = new Set(["student", "teacher", "admin"]);
 const countActiveAdmins = async () =>
   User.countDocuments({ role: "admin", isActive: true });
 
-const getAllUsers = async (_req, res) => {
+const getAllUsers = async (req, res, next) => {
   try {
-    const users = await User.find().sort({ createdAt: -1 });
-    res.json(users.map(sanitizeUser));
-  } catch {
-    res.status(500).json({ message: "Failed to load users" });
+    const filter = {};
+
+    if (req.query.role && ALLOWED_ROLES.has(req.query.role)) {
+      filter.role = req.query.role;
+    } else if (req.query.role && req.query.role !== "all") {
+      return res.status(400).json({ message: "Invalid role filter" });
+    }
+
+    if (req.query.teacherRequestStatus === "requested") {
+      filter.teacherRequestStatus = "requested";
+    }
+
+    if (req.query.isActive === "true") {
+      filter.isActive = true;
+    } else if (req.query.isActive === "false") {
+      filter.isActive = false;
+    }
+
+    const search =
+      typeof req.query.search === "string" ? req.query.search.trim() : "";
+    if (search) {
+      const escaped = escapeRegex(search);
+      filter.$or = [
+        { name: { $regex: escaped, $options: "i" } },
+        { email: { $regex: escaped, $options: "i" } },
+      ];
+    }
+
+    const pagination = parsePagination(req.query, {
+      defaultLimit: 10,
+      maxLimit: 100,
+    });
+    const sort = parseSort(
+      req.query.sort,
+      {
+        newest: { createdAt: -1, _id: -1 },
+        oldest: { createdAt: 1, _id: 1 },
+        name_asc: { name: 1, _id: 1 },
+        name_desc: { name: -1, _id: -1 },
+      },
+      { createdAt: -1, _id: -1 }
+    );
+
+    let query = User.find(filter).sort(sort).lean();
+    if (pagination.enabled) {
+      query = query.skip(pagination.skip).limit(pagination.limit);
+    }
+
+    if (!pagination.enabled) {
+      const users = await query;
+      return res.json(users.map(sanitizeUser));
+    }
+
+    const [users, total, summaryAgg] = await Promise.all([
+      query,
+      User.countDocuments(filter),
+      User.aggregate([
+        {
+          $group: {
+            _id: null,
+            total: { $sum: 1 },
+            students: {
+              $sum: { $cond: [{ $eq: ["$role", "student"] }, 1, 0] },
+            },
+            teachers: {
+              $sum: { $cond: [{ $eq: ["$role", "teacher"] }, 1, 0] },
+            },
+            admins: {
+              $sum: { $cond: [{ $eq: ["$role", "admin"] }, 1, 0] },
+            },
+            active: { $sum: { $cond: ["$isActive", 1, 0] } },
+            pendingTeacherRequests: {
+              $sum: {
+                $cond: [
+                  { $eq: ["$teacherRequestStatus", "requested"] },
+                  1,
+                  0,
+                ],
+              },
+            },
+          },
+        },
+      ]),
+    ]);
+
+    const summary = summaryAgg[0] || {
+      total: 0,
+      students: 0,
+      teachers: 0,
+      admins: 0,
+      active: 0,
+      pendingTeacherRequests: 0,
+    };
+
+    res.json({
+      data: users.map(sanitizeUser),
+      summary: {
+        total: summary.total,
+        students: summary.students,
+        teachers: summary.teachers,
+        admins: summary.admins,
+        active: summary.active,
+        pendingTeacherRequests: summary.pendingTeacherRequests,
+      },
+      pagination: buildPaginationMeta({ ...pagination, total }),
+    });
+  } catch (error) {
+    next(error);
   }
 };
 
@@ -149,69 +259,12 @@ const toggleUserStatus = async (req, res) => {
   }
 };
 
-const getAllCourses = async (_req, res) => {
+const getAllCourses = async (req, res, next) => {
   try {
-    const courses = await Course.find({ isDeleted: { $ne: true } })
-      .populate("createdBy", "name email")
-      .sort({ createdAt: -1 })
-      .lean();
-
-    const courseIds = courses.map((course) => course._id);
-
-    const [sections, enrollmentAgg] = await Promise.all([
-      Section.find({ course: { $in: courseIds } })
-        .select("_id course")
-        .lean(),
-      Enrollment.aggregate([
-        { $match: { course: { $in: courseIds } } },
-        { $group: { _id: "$course", count: { $sum: 1 } } },
-      ]),
-    ]);
-
-    const sectionIds = sections.map((s) => s._id);
-    const lessonAgg = sectionIds.length
-      ? await Lesson.aggregate([
-          { $match: { section: { $in: sectionIds } } },
-          { $group: { _id: "$section", count: { $sum: 1 } } },
-        ])
-      : [];
-
-    const sectionCountByCourse = new Map();
-    const sectionToCourse = new Map();
-    for (const section of sections) {
-      const key = section.course.toString();
-      sectionCountByCourse.set(key, (sectionCountByCourse.get(key) || 0) + 1);
-      sectionToCourse.set(section._id.toString(), key);
-    }
-
-    const lessonCountByCourse = new Map();
-    for (const item of lessonAgg) {
-      const courseKey = sectionToCourse.get(item._id.toString());
-      if (courseKey) {
-        lessonCountByCourse.set(
-          courseKey,
-          (lessonCountByCourse.get(courseKey) || 0) + item.count
-        );
-      }
-    }
-
-    const enrollmentCountByCourse = new Map(
-      enrollmentAgg.map((item) => [item._id.toString(), item.count])
-    );
-
-    const enriched = courses.map((course) => {
-      const key = course._id.toString();
-      return {
-        ...course,
-        sectionCount: sectionCountByCourse.get(key) || 0,
-        lessonCount: lessonCountByCourse.get(key) || 0,
-        enrollmentCount: enrollmentCountByCourse.get(key) || 0,
-      };
-    });
-
-    res.json(enriched);
-  } catch {
-    res.status(500).json({ message: "Failed to load courses" });
+    const result = await getEnrichedAdminCourses(req.query);
+    res.json(result);
+  } catch (error) {
+    next(error);
   }
 };
 
@@ -265,7 +318,8 @@ const deleteCourse = async (req, res) => {
     }
 
     res.json({
-      message: "Course archived safely. Historical records and certificates are preserved.",
+      message:
+        "Course archived safely. Historical records and certificates are preserved.",
     });
   } catch {
     res.status(500).json({ message: "Failed to delete course" });
@@ -274,55 +328,8 @@ const deleteCourse = async (req, res) => {
 
 const getAdminStats = async (_req, res) => {
   try {
-    const activeCourses = await Course.find({ isDeleted: { $ne: true } })
-      .select("_id isPublished")
-      .lean();
-    const activeCourseIds = activeCourses.map((c) => c._id);
-
-    const [
-      totalUsers,
-      totalStudents,
-      totalTeachers,
-      pendingTeacherRequests,
-      archivedCourses,
-      totalEnrollments,
-      completedEnrollments,
-      issuedCertificates,
-    ] = await Promise.all([
-      User.countDocuments(),
-      User.countDocuments({ role: "student" }),
-      User.countDocuments({ role: "teacher" }),
-      User.countDocuments({ teacherRequestStatus: "requested" }),
-      Course.countDocuments({ isDeleted: true }),
-      Enrollment.countDocuments({ course: { $in: activeCourseIds } }),
-      Enrollment.countDocuments({
-        course: { $in: activeCourseIds },
-        isCompleted: true,
-      }),
-      Certificate.countDocuments(),
-    ]);
-
-    const publishedCourses = activeCourses.filter((c) => c.isPublished).length;
-    const draftCourses = activeCourses.length - publishedCourses;
-    const completionRate =
-      totalEnrollments > 0
-        ? Math.round((completedEnrollments / totalEnrollments) * 100)
-        : 0;
-
-    res.json({
-      totalUsers,
-      totalStudents,
-      totalTeachers,
-      pendingTeacherRequests,
-      totalCourses: activeCourses.length,
-      publishedCourses,
-      draftCourses,
-      archivedCourses,
-      totalEnrollments,
-      completedEnrollments,
-      completionRate,
-      issuedCertificates,
-    });
+    const stats = await getAdminStatsData();
+    res.json(stats);
   } catch {
     res.status(500).json({ message: "Failed to load admin stats" });
   }

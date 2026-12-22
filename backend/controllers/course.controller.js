@@ -1,7 +1,16 @@
 const Course = require("../models/Course");
 const Enrollment = require("../models/Enrollment");
-const Review = require("../models/Review");
 const { softDeleteCourse } = require("../services/courseDeletion.service");
+const {
+  getTeacherAnalyticsData,
+  getTeacherStudentsData,
+} = require("../services/analytics.service");
+const {
+  escapeRegex,
+  parsePagination,
+  buildPaginationMeta,
+  parseSort,
+} = require("../utils/pagination");
 const { isValidObjectId } = require("../utils/validation");
 
 const createCourse = async (req, res) => {
@@ -33,27 +42,60 @@ const createCourse = async (req, res) => {
   }
 };
 
-const getCourses = async (req, res) => {
+const getCourses = async (req, res, next) => {
   try {
     const { search } = req.query;
 
     const filter = { isPublished: true, isDeleted: { $ne: true } };
 
     if (typeof search === "string" && search.trim()) {
-      const escaped = search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const escaped = escapeRegex(search);
       filter.$or = [
         { title: { $regex: escaped, $options: "i" } },
         { description: { $regex: escaped, $options: "i" } },
       ];
     }
 
-    const courses = await Course.find(filter)
-      .populate("createdBy", "name email")
-      .sort({ createdAt: -1 });
+    const pagination = parsePagination(req.query, {
+      defaultLimit: 9,
+      maxLimit: 100,
+    });
+    const sort = parseSort(
+      req.query.sort,
+      {
+        newest: { createdAt: -1, _id: -1 },
+        oldest: { createdAt: 1, _id: 1 },
+        title_asc: { title: 1, _id: 1 },
+        title_desc: { title: -1, _id: -1 },
+      },
+      { createdAt: -1, _id: -1 }
+    );
 
-    res.json(courses);
-  } catch {
-    res.status(500).json({ message: "Failed to load courses" });
+    let query = Course.find(filter)
+      .populate("createdBy", "name email")
+      .sort(sort)
+      .lean();
+
+    if (pagination.enabled) {
+      query = query.skip(pagination.skip).limit(pagination.limit);
+    }
+
+    if (!pagination.enabled) {
+      const courses = await query;
+      return res.json(courses);
+    }
+
+    const [courses, total] = await Promise.all([
+      query,
+      Course.countDocuments(filter),
+    ]);
+
+    res.json({
+      data: courses,
+      pagination: buildPaginationMeta({ ...pagination, total }),
+    });
+  } catch (error) {
+    next(error);
   }
 };
 
@@ -95,7 +137,9 @@ const getCourseStudents = async (req, res) => {
     const course = await Course.findOne({
       _id: courseId,
       isDeleted: { $ne: true },
-    });
+    })
+      .select("_id createdBy")
+      .lean();
 
     if (!course) {
       return res.status(404).json({ message: "Course not found" });
@@ -112,11 +156,23 @@ const getCourseStudents = async (req, res) => {
 
     const enrollments = await Enrollment.find({
       course: course._id,
-    }).populate("student", "name email");
+    })
+      .populate("student", "name email")
+      .sort({ createdAt: -1 })
+      .lean();
 
     res.json(enrollments);
   } catch {
     res.status(500).json({ message: "Failed to load course students" });
+  }
+};
+
+const getTeacherStudents = async (req, res, next) => {
+  try {
+    const result = await getTeacherStudentsData(req.user.id, req.query);
+    res.json(result);
+  } catch (error) {
+    next(error);
   }
 };
 
@@ -125,7 +181,9 @@ const getMyCourses = async (req, res) => {
     const courses = await Course.find({
       createdBy: req.user.id,
       isDeleted: { $ne: true },
-    }).sort({ createdAt: -1 });
+    })
+      .sort({ createdAt: -1 })
+      .lean();
 
     res.json(courses);
   } catch {
@@ -220,7 +278,9 @@ const deleteCourse = async (req, res) => {
       return res.status(400).json({ message: "Invalid course ID" });
     }
 
-    const course = await Course.findOne({ _id: id, isDeleted: { $ne: true } });
+    const course = await Course.findOne({ _id: id, isDeleted: { $ne: true } })
+      .select("_id createdBy")
+      .lean();
     if (!course) {
       return res.status(404).json({ message: "Course not found" });
     }
@@ -252,7 +312,9 @@ const getCourseById = async (req, res) => {
     const course = await Course.findOne({
       _id: id,
       isDeleted: { $ne: true },
-    }).populate("createdBy", "name email");
+    })
+      .populate("createdBy", "name email")
+      .lean();
 
     if (!course) {
       return res.status(404).json({ message: "Course not found" });
@@ -273,92 +335,8 @@ const getCourseById = async (req, res) => {
 
 const getTeacherAnalytics = async (req, res) => {
   try {
-    const courses = await Course.find({
-      createdBy: req.user.id,
-      isDeleted: { $ne: true },
-    }).lean();
-    const courseIds = courses.map((course) => course._id);
-
-    const enrollments = await Enrollment.find({
-      course: { $in: courseIds },
-    }).lean();
-
-    const reviews = await Review.find({
-      course: { $in: courseIds },
-    }).lean();
-
-    const totalCourses = courses.length;
-    const publishedCourses = courses.filter((course) => course.isPublished).length;
-    const totalStudents = enrollments.length;
-    const completedEnrollments = enrollments.filter(
-      (enrollment) => enrollment.isCompleted
-    ).length;
-    const averageProgress =
-      totalStudents > 0
-        ? Math.round(
-            enrollments.reduce(
-              (sum, enrollment) => sum + (enrollment.progress || 0),
-              0
-            ) / totalStudents
-          )
-        : 0;
-    const averageRating =
-      reviews.length > 0
-        ? Number(
-            (
-              reviews.reduce((sum, review) => sum + review.rating, 0) /
-              reviews.length
-            ).toFixed(1)
-          )
-        : 0;
-
-    const topCourses = courses
-      .map((course) => {
-        const courseEnrollments = enrollments.filter(
-          (enrollment) => enrollment.course.toString() === course._id.toString()
-        );
-        const courseReviews = reviews.filter(
-          (review) => review.course.toString() === course._id.toString()
-        );
-
-        return {
-          _id: course._id,
-          title: course.title,
-          isPublished: course.isPublished,
-          enrollments: courseEnrollments.length,
-          averageProgress:
-            courseEnrollments.length > 0
-              ? Math.round(
-                  courseEnrollments.reduce(
-                    (sum, enrollment) => sum + (enrollment.progress || 0),
-                    0
-                  ) / courseEnrollments.length
-                )
-              : 0,
-          averageRating:
-            courseReviews.length > 0
-              ? Number(
-                  (
-                    courseReviews.reduce((sum, review) => sum + review.rating, 0) /
-                    courseReviews.length
-                  ).toFixed(1)
-                )
-              : 0,
-        };
-      })
-      .sort((a, b) => b.enrollments - a.enrollments)
-      .slice(0, 5);
-
-    res.json({
-      totalCourses,
-      publishedCourses,
-      draftCourses: totalCourses - publishedCourses,
-      totalStudents,
-      completedEnrollments,
-      averageProgress,
-      averageRating,
-      topCourses,
-    });
+    const analytics = await getTeacherAnalyticsData(req.user.id);
+    res.json(analytics);
   } catch {
     res.status(500).json({ message: "Failed to load analytics" });
   }
@@ -369,6 +347,7 @@ module.exports = {
   getCourses,
   publishCourse,
   getCourseStudents,
+  getTeacherStudents,
   getMyCourses,
   togglePublish,
   deleteCourse,

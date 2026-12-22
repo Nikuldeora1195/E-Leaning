@@ -3,6 +3,9 @@ const Course = require("../models/Course");
 const Section = require("../models/Section");
 const Lesson = require("../models/Lesson");
 const Enrollment = require("../models/Enrollment");
+const {
+  recalculateCourseEnrollments,
+} = require("../services/enrollment.service");
 const { isValidObjectId } = require("../utils/validation");
 const {
   ALLOWED_IMAGE_TYPES,
@@ -19,32 +22,6 @@ const safeUnlink = (filePath) => {
     }
   } catch {
     // Best-effort cleanup
-  }
-};
-
-const recalculateCourseEnrollments = async (courseId) => {
-  const sections = await Section.find({ course: courseId }).select("_id");
-  const sectionIds = sections.map((s) => s._id);
-  const lessons = await Lesson.find({ section: { $in: sectionIds } }).select(
-    "_id"
-  );
-  const validLessonIds = new Set(lessons.map((l) => l._id.toString()));
-  const totalLessons = lessons.length;
-
-  const enrollments = await Enrollment.find({ course: courseId });
-  for (const enrollment of enrollments) {
-    enrollment.completedLessons = enrollment.completedLessons.filter((id) =>
-      validLessonIds.has(id.toString())
-    );
-    const completedCount = enrollment.completedLessons.length;
-    const rawProgress =
-      totalLessons > 0 ? Math.round((completedCount / totalLessons) * 100) : 0;
-    enrollment.progress = Math.min(100, Math.max(0, rawProgress));
-    enrollment.isCompleted = totalLessons > 0 && enrollment.progress >= 100;
-    enrollment.completedAt = enrollment.isCompleted
-      ? enrollment.completedAt || new Date()
-      : null;
-    await enrollment.save();
   }
 };
 

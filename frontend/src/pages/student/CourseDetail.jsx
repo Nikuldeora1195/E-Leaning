@@ -5,10 +5,11 @@ import StudentLayout from "../../components/app/StudentLayout";
 import TeacherLayout from "../../components/app/TeacherLayout";
 import AdminLayout from "../../components/app/AdminLayout";
 import toast from "react-hot-toast";
-import { getCourseById } from "../../api/courseDetailApi";
+import { getCourseById, getCourseStudents } from "../../api/courseApi";
 import { enrollInCourse, getMyEnrollments } from "../../api/enrollmentApi";
-import { getCourseStudents } from "../../api/courseStudentsApi";
 import { getCourseReviews, saveCourseReview } from "../../api/reviewApi";
+import { getErrorMessage } from "../../api/axiosInstance";
+import { APP_CONFIG } from "../../config/brand";
 import CourseReviewsSection from "./CourseReviewsSection";
 import usePageTitle from "../../utils/usePageTitle";
 
@@ -29,7 +30,10 @@ const CourseDetail = () => {
     reviews: [],
     totalReviews: 0,
     averageRating: 0,
+    pagination: null,
   });
+  const [reviewPage, setReviewPage] = useState(1);
+  const [reviewSort, setReviewSort] = useState("newest");
   const [reviewForm, setReviewForm] = useState({
     rating: 5,
     comment: "",
@@ -50,7 +54,11 @@ const CourseDetail = () => {
 
       const [courseRes, reviewsRes] = await Promise.all([
         getCourseById(id),
-        getCourseReviews(id),
+        getCourseReviews(id, {
+          page: reviewPage,
+          limit: APP_CONFIG.pagination.reviews,
+          sort: reviewSort,
+        }),
       ]);
 
       setCourse(courseRes.data);
@@ -87,13 +95,12 @@ const CourseDetail = () => {
     } catch (err) {
       setCourse(null);
       setError(
-        err.response?.data?.message ||
-          "Course could not be loaded or is not available."
+        getErrorMessage(err, "Course could not be loaded or is not available.")
       );
     } finally {
       setLoading(false);
     }
-  }, [id, user?.role, userId]);
+  }, [id, user?.role, userId, reviewPage, reviewSort]);
 
   useEffect(() => {
     loadData();
@@ -123,29 +130,14 @@ const CourseDetail = () => {
     const toastId = toast.loading("Saving review...");
 
     try {
-      const res = await saveCourseReview(id, reviewForm);
-      const nextReviews = [
-        res.data.review,
-        ...reviewsData.reviews.filter(
-          (review) => review._id !== res.data.review._id
-        ),
-      ];
-      const totalReviews = nextReviews.length;
-      const averageRating =
-        totalReviews > 0
-          ? Number(
-              (
-                nextReviews.reduce((sum, review) => sum + review.rating, 0) /
-                totalReviews
-              ).toFixed(1)
-            )
-          : 0;
-
-      setReviewsData({
-        reviews: nextReviews,
-        totalReviews,
-        averageRating,
+      await saveCourseReview(id, reviewForm);
+      const refreshed = await getCourseReviews(id, {
+        page: 1,
+        limit: APP_CONFIG.pagination.reviews,
+        sort: reviewSort,
       });
+      setReviewPage(1);
+      setReviewsData(refreshed.data);
 
       toast.success("Review saved successfully", { id: toastId });
     } catch (err) {
@@ -371,6 +363,12 @@ const CourseDetail = () => {
             canReview={canReview}
             savingReview={savingReview}
             onSubmitReview={handleReviewSubmit}
+            reviewSort={reviewSort}
+            onSortChange={(nextSort) => {
+              setReviewSort(nextSort);
+              setReviewPage(1);
+            }}
+            onPageChange={setReviewPage}
           />
         </div>
       )}

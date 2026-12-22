@@ -3,11 +3,13 @@ const router = express.Router();
 
 const protect = require("../middleware/auth.middleware");
 const authorizeRoles = require("../middleware/role.middleware");
+const { validateObjectIdParam } = require("../middleware/validate.middleware");
 const {
   createCourse,
   getCourses,
   publishCourse,
   getCourseStudents,
+  getTeacherStudents,
   getMyCourses,
   togglePublish,
   deleteCourse,
@@ -27,18 +29,7 @@ router.get(
 // Teacher creates course
 router.post("/", protect, authorizeRoles("teacher"), createCourse);
 
-// Publish course (Teacher owner)
-router.put("/:id/publish", protect, authorizeRoles("teacher"), publishCourse);
-
-// Students in a course (Teacher owner + Admin read-only)
-router.get(
-  "/:courseId/students",
-  protect,
-  authorizeRoles("teacher", "admin"),
-  getCourseStudents
-);
-
-// Teacher dashboard - my courses
+// Static teacher routes MUST be registered before parameterized /:id and /:courseId routes.
 router.get("/my", protect, authorizeRoles("teacher"), getMyCourses);
 
 router.get(
@@ -48,21 +39,66 @@ router.get(
   getTeacherAnalytics
 );
 
+// Teacher dashboard - unified paginated students endpoint (replaces N+1 loop)
+router.get(
+  "/teacher/students",
+  protect,
+  authorizeRoles("teacher"),
+  getTeacherStudents
+);
+
+// Publish course (Teacher owner)
+router.put(
+  "/:id/publish",
+  protect,
+  authorizeRoles("teacher"),
+  validateObjectIdParam("id", "course"),
+  publishCourse
+);
+
+// Students in a course (Teacher owner + Admin read-only)
+router.get(
+  "/:courseId/students",
+  protect,
+  authorizeRoles("teacher", "admin"),
+  validateObjectIdParam("courseId", "course"),
+  getCourseStudents
+);
+
 // Course details (Student + Teacher + Admin read-only)
 router.get(
   "/:id",
   protect,
   authorizeRoles("student", "teacher", "admin"),
+  validateObjectIdParam("id", "course"),
   getCourseById
 );
 
 // Edit course (Teacher owner)
-router.put("/:id", protect, authorizeRoles("teacher"), updateCourse);
+router.put(
+  "/:id",
+  protect,
+  authorizeRoles("teacher"),
+  validateObjectIdParam("id", "course"),
+  updateCourse
+);
 
 // Toggle publish status (Teacher owner)
-router.patch("/:id/toggle", protect, authorizeRoles("teacher"), togglePublish);
+router.patch(
+  "/:id/toggle",
+  protect,
+  authorizeRoles("teacher"),
+  validateObjectIdParam("id", "course"),
+  togglePublish
+);
 
 // Archive/soft-delete course (Teacher owner)
-router.delete("/:id", protect, authorizeRoles("teacher"), deleteCourse);
+router.delete(
+  "/:id",
+  protect,
+  authorizeRoles("teacher"),
+  validateObjectIdParam("id", "course"),
+  deleteCourse
+);
 
 module.exports = router;

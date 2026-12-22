@@ -1,9 +1,13 @@
 const Course = require("../models/Course");
 const Enrollment = require("../models/Enrollment");
 const Notification = require("../models/Notification");
+const {
+  escapeRegex,
+  parsePagination,
+  buildPaginationMeta,
+} = require("../utils/pagination");
 const { isValidObjectId } = require("../utils/validation");
 
-// Create announcement (Teacher owner for course announcements, or Admin)
 const createNotification = async (req, res) => {
   try {
     const { title, message, course } = req.body || {};
@@ -32,7 +36,9 @@ const createNotification = async (req, res) => {
       const targetCourse = await Course.findOne({
         _id: course,
         isDeleted: { $ne: true },
-      }).select("createdBy");
+      })
+        .select("createdBy")
+        .lean();
       if (!targetCourse) {
         return res.status(404).json({ message: "Course not found" });
       }
@@ -65,50 +71,134 @@ const createNotification = async (req, res) => {
   }
 };
 
-// Get notifications scoped to the caller's role and enrollments/ownership
-const getNotifications = async (req, res) => {
+const getNotifications = async (req, res, next) => {
   try {
-    let filter = {};
+    // Exclude announcements attached to archived/soft-deleted courses cleanly in MongoDB.
+    const activeCourseIds = (
+      await Course.find({ isDeleted: { $ne: true } }).select("_id").lean()
+    ).map((c) => c._id);
+
+    const conditions = [];
 
     if (req.user.role === "student") {
-      const enrollments = await Enrollment.find({
-        student: req.user.id,
-      }).select("course");
-      const enrolledCourseIds = enrollments.map((item) => item.course);
+      const enrolledCourseIds = (
+        await Enrollment.find({
+          student: req.user.id,
+          course: { $in: activeCourseIds },
+        })
+          .select("course")
+          .lean()
+      ).map((item) => item.course);
 
-      filter = {
+      conditions.push({
         $or: [
           { course: { $exists: false } },
           { course: null },
           { course: { $in: enrolledCourseIds } },
         ],
-      };
+      });
     } else if (req.user.role === "teacher") {
-      const ownedCourses = await Course.find({
-        createdBy: req.user.id,
-      }).select("_id");
-      const ownedCourseIds = ownedCourses.map((item) => item._id);
+      const ownedCourseIds = (
+        await Course.find({
+          createdBy: req.user.id,
+          isDeleted: { $ne: true },
+        })
+          .select("_id")
+          .lean()
+      ).map((item) => item._id);
 
-      filter = {
+      conditions.push({
         $or: [
           { course: { $exists: false } },
           { course: null },
-          { createdBy: req.user.id },
+          { createdBy: req.user.id, course: { $in: activeCourseIds } },
+          { createdBy: req.user.id, course: null },
           { course: { $in: ownedCourseIds } },
         ],
-      };
-    } else if (req.user.role !== "admin") {
+      });
+    } else if (req.user.role === "admin") {
+      conditions.push({
+        $or: [
+          { course: { $exists: false } },
+          { course: null },
+          { course: { $in: activeCourseIds } },
+        ],
+      });
+    } else {
       return res.status(403).json({ message: "Access denied" });
     }
 
-    const notifications = await Notification.find(filter)
-      .populate("createdBy", "name role")
-      .populate("course", "title isDeleted")
-      .sort({ createdAt: -1 });
+    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    const baseFilter = conditions.length > 0 ? { $and: conditions } : {};
+    const filteredConditions = [...conditions];
 
-    res.json(notifications.filter((n) => !n.course || !n.course.isDeleted));
-  } catch {
-    res.status(500).json({ message: "Failed to load announcements" });
+    if (req.query.filter === "recent") {
+      filteredConditions.push({ createdAt: { $gte: sevenDaysAgo } });
+    } else if (req.query.filter === "older") {
+      filteredConditions.push({ createdAt: { $lt: sevenDaysAgo } });
+    }
+
+    const search =
+      typeof req.query.search === "string" ? req.query.search.trim() : "";
+    if (search) {
+      const escaped = escapeRegex(search);
+      filteredConditions.push({
+        $or: [
+          { title: { $regex: escaped, $options: "i" } },
+          { message: { $regex: escaped, $options: "i" } },
+        ],
+      });
+    }
+
+    const finalFilter =
+      filteredConditions.length > 0 ? { $and: filteredConditions } : {};
+
+    const pagination = parsePagination(req.query, {
+      defaultLimit: 10,
+      maxLimit: 50,
+    });
+
+    let findQuery = Notification.find(finalFilter)
+      .populate("createdBy", "name role")
+      .populate("course", "title")
+      .sort({ createdAt: -1, _id: -1 })
+      .lean();
+
+    if (pagination.enabled) {
+      findQuery = findQuery.skip(pagination.skip).limit(pagination.limit);
+    }
+
+    if (!pagination.enabled) {
+      const notifications = await findQuery;
+      return res.json(notifications);
+    }
+
+    const [notifications, total, overallTotal, recentCount, latestDoc] =
+      await Promise.all([
+        findQuery,
+        Notification.countDocuments(finalFilter),
+        Notification.countDocuments(baseFilter),
+        Notification.countDocuments({
+          ...baseFilter,
+          createdAt: { $gte: sevenDaysAgo },
+        }),
+        Notification.findOne(baseFilter)
+          .sort({ createdAt: -1 })
+          .select("createdAt")
+          .lean(),
+      ]);
+
+    res.json({
+      data: notifications,
+      summary: {
+        total: overallTotal,
+        recentCount,
+        latestAt: latestDoc?.createdAt || null,
+      },
+      pagination: buildPaginationMeta({ ...pagination, total }),
+    });
+  } catch (error) {
+    next(error);
   }
 };
 

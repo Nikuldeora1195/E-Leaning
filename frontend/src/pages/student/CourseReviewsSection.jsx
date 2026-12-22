@@ -1,3 +1,5 @@
+import Pagination from "../../components/ui/Pagination";
+
 const StarRating = ({ value }) => {
   return (
     <div className="flex gap-1">
@@ -21,6 +23,9 @@ const CourseReviewsSection = ({
   canReview,
   savingReview,
   onSubmitReview,
+  reviewSort = "newest",
+  onSortChange,
+  onPageChange,
 }) => {
   return (
     <section className="rounded-[28px] border border-[#ece8f7] bg-white p-6 shadow-sm">
@@ -31,8 +36,23 @@ const CourseReviewsSection = ({
             {reviewsData.totalReviews} review{reviewsData.totalReviews === 1 ? "" : "s"} • {reviewsData.averageRating} / 5 average rating
           </p>
         </div>
-        <div className="rounded-2xl bg-[#faf8ff] px-4 py-3 text-sm text-[#6b6680]">
-          Student feedback helps the course feel more complete and real.
+        <div className="flex flex-wrap items-center gap-3">
+          {onSortChange && reviewsData.totalReviews > 1 && (
+            <select
+              value={reviewSort}
+              onChange={(e) => onSortChange(e.target.value)}
+              aria-label="Sort reviews"
+              className="rounded-2xl border border-[#ddd6f3] px-4 py-2.5 text-sm text-[#1f1637] outline-none transition focus:border-[#6d28d9]"
+            >
+              <option value="newest">Newest</option>
+              <option value="oldest">Oldest</option>
+              <option value="highest">Highest Rated</option>
+              <option value="lowest">Lowest Rated</option>
+            </select>
+          )}
+          <div className="rounded-2xl bg-[#faf8ff] px-4 py-3 text-sm text-[#6b6680]">
+            Student feedback helps learners evaluate course quality.
+          </div>
         </div>
       </div>
 
@@ -118,6 +138,15 @@ const CourseReviewsSection = ({
           ))
         )}
       </div>
+
+      {onPageChange && reviewsData.pagination && (
+        <div className="mt-6">
+          <Pagination
+            pagination={reviewsData.pagination}
+            onPageChange={onPageChange}
+          />
+        </div>
+      )}
     </section>
   );
 };

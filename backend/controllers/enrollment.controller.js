@@ -2,35 +2,12 @@ const Enrollment = require("../models/Enrollment");
 const Course = require("../models/Course");
 const Lesson = require("../models/Lesson");
 const Section = require("../models/Section");
+const {
+  recalculateEnrollmentProgress,
+  getStudentEnrollmentsReadOnly,
+} = require("../services/enrollment.service");
 const { isValidObjectId } = require("../utils/validation");
 
-const recalculateEnrollmentProgress = async (enrollment, courseId) => {
-  const sections = await Section.find({ course: courseId }).select("_id");
-  const sectionIds = sections.map((section) => section._id);
-
-  const lessons = await Lesson.find({
-    section: { $in: sectionIds },
-  }).select("_id");
-
-  const validLessonIds = new Set(lessons.map((lesson) => lesson._id.toString()));
-
-  enrollment.completedLessons = enrollment.completedLessons.filter((lessonId) =>
-    validLessonIds.has(lessonId.toString())
-  );
-
-  const totalLessons = lessons.length;
-  const completedCount = enrollment.completedLessons.length;
-  const rawProgress =
-    totalLessons > 0 ? Math.round((completedCount / totalLessons) * 100) : 0;
-
-  enrollment.progress = Math.min(100, Math.max(0, rawProgress));
-  enrollment.isCompleted = totalLessons > 0 && enrollment.progress >= 100;
-  enrollment.completedAt = enrollment.isCompleted
-    ? enrollment.completedAt || new Date()
-    : null;
-};
-
-// ---------------------- COMPLETE LESSON ----------------------
 const completeLesson = async (req, res) => {
   try {
     const { lessonId } = req.params;
@@ -40,12 +17,12 @@ const completeLesson = async (req, res) => {
       return res.status(400).json({ message: "Invalid lesson ID" });
     }
 
-    const lesson = await Lesson.findById(lessonId);
+    const lesson = await Lesson.findById(lessonId).lean();
     if (!lesson) {
       return res.status(404).json({ message: "Lesson not found" });
     }
 
-    const section = await Section.findById(lesson.section);
+    const section = await Section.findById(lesson.section).lean();
     if (!section) {
       return res.status(404).json({ message: "Section not found" });
     }
@@ -53,7 +30,9 @@ const completeLesson = async (req, res) => {
     const course = await Course.findOne({
       _id: section.course,
       isDeleted: { $ne: true },
-    }).select("isPublished");
+    })
+      .select("isPublished")
+      .lean();
     if (!course || !course.isPublished) {
       return res.status(404).json({ message: "Course not available" });
     }
@@ -83,7 +62,6 @@ const completeLesson = async (req, res) => {
   }
 };
 
-// ---------------------- ENROLL ----------------------
 const enrollInCourse = async (req, res) => {
   try {
     const courseId = req.params.courseId;
@@ -97,19 +75,12 @@ const enrollInCourse = async (req, res) => {
       _id: courseId,
       isPublished: true,
       isDeleted: { $ne: true },
-    });
+    })
+      .select("_id")
+      .lean();
 
     if (!course) {
       return res.status(404).json({ message: "Course not available" });
-    }
-
-    const already = await Enrollment.findOne({
-      student: studentId,
-      course: courseId,
-    });
-
-    if (already) {
-      return res.status(400).json({ message: "Already enrolled" });
     }
 
     const enrollment = await Enrollment.create({
@@ -118,38 +89,25 @@ const enrollInCourse = async (req, res) => {
     });
 
     res.status(201).json(enrollment);
-  } catch {
+  } catch (error) {
+    // Handle both sequential and concurrent duplicate enrollments cleanly via unique compound index.
+    if (error && error.code === 11000) {
+      return res.status(409).json({ message: "Already enrolled" });
+    }
     res.status(500).json({ message: "Failed to enroll in course" });
   }
 };
 
-// ---------------------- MY COURSES ----------------------
+// Strictly read-only: zero database writes on GET.
 const getMyCourses = async (req, res) => {
   try {
-    const enrollments = await Enrollment.find({
-      student: req.user.id,
-    }).populate("course", "title description isPublished isDeleted");
-
-    const validEnrollments = [];
-
-    for (const enrollment of enrollments) {
-      // Skip archived/deleted courses without destroying historical enrollments or certificates.
-      if (!enrollment.course || enrollment.course.isDeleted) {
-        continue;
-      }
-
-      await recalculateEnrollmentProgress(enrollment, enrollment.course._id);
-      await enrollment.save();
-      validEnrollments.push(enrollment);
-    }
-
-    res.json(validEnrollments);
+    const enrollments = await getStudentEnrollmentsReadOnly(req.user.id);
+    res.json(enrollments);
   } catch {
     res.status(500).json({ message: "Failed to load enrollments" });
   }
 };
 
-// ---------------------- UPDATE PROGRESS (DISABLED) ----------------------
 const updateProgress = async (_req, res) => {
   return res.status(403).json({
     message:

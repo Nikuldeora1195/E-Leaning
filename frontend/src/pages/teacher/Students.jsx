@@ -1,85 +1,88 @@
-import { useEffect, useState } from "react";
-import * as teacherCourseApi from "../../api/teacherCourseApi";
+import { useCallback, useEffect, useRef, useState } from "react";
 import toast from "react-hot-toast";
+import { getMyCourses, getTeacherStudents } from "../../api/courseApi";
+import { getErrorMessage } from "../../api/axiosInstance";
 import TeacherLayout from "../../components/app/TeacherLayout";
+import Pagination from "../../components/ui/Pagination";
+import { EmptyState, ErrorBanner, LoadingSpinner } from "../../components/ui/StateBlocks";
+import { APP_CONFIG } from "../../config/brand";
+import useDebouncedValue from "../../utils/useDebouncedValue";
+import usePageTitle from "../../utils/usePageTitle";
 
 const Students = () => {
+  usePageTitle(`Students | ${APP_CONFIG.name}`);
+  const requestSeqRef = useRef(0);
+
   const [courses, setCourses] = useState([]);
   const [students, setStudents] = useState([]);
+  const [summary, setSummary] = useState({
+    totalStudents: 0,
+    completedStudents: 0,
+    activeStudents: 0,
+    averageProgress: 0,
+  });
+  const [pagination, setPagination] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
   const [selectedCourse, setSelectedCourse] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [sort, setSort] = useState("newest");
   const [searchQuery, setSearchQuery] = useState("");
+  const [page, setPage] = useState(1);
+
+  const debouncedSearch = useDebouncedValue(searchQuery, 300);
 
   useEffect(() => {
-    const loadData = async () => {
-      try {
-        const courseRes = await teacherCourseApi.getMyCourses();
-        setCourses(courseRes.data);
+    setPage(1);
+  }, [selectedCourse, statusFilter, debouncedSearch, sort]);
 
-        let allStudents = [];
-
-        for (const course of courseRes.data) {
-          try {
-            const studentRes = await teacherCourseApi.getCourseStudents(course._id);
-
-            const formattedStudents = studentRes.data.map((enrollment) => ({
-              _id: enrollment._id,
-              name: enrollment.student?.name,
-              email: enrollment.student?.email,
-              courseId: course._id,
-              courseName: course.title,
-              progress: enrollment.progress || 0,
-              isCompleted: enrollment.isCompleted,
-            }));
-
-            allStudents = [...allStudents, ...formattedStudents];
-          } catch {
-            console.log("No students for course:", course.title);
-          }
-        }
-
-        setStudents(allStudents);
-      } catch (error) {
-        console.error("Failed to load data:", error);
-        toast.error("Failed to load student data");
-      } finally {
-        setLoading(false);
-      }
+  useEffect(() => {
+    let active = true;
+    getMyCourses()
+      .then((res) => {
+        if (active) setCourses(res.data || []);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
     };
-
-    loadData();
   }, []);
 
-  const filteredStudents = students.filter((student) => {
-    const matchesCourse =
-      selectedCourse === "all" || student.courseId === selectedCourse;
-    const query = searchQuery.toLowerCase();
-    const matchesSearch =
-      student.name?.toLowerCase().includes(query) ||
-      student.email?.toLowerCase().includes(query) ||
-      student.courseName?.toLowerCase().includes(query);
+  // Single unified backend request replaces the old N+1 sequential per-course loop.
+  const loadStudents = useCallback(async () => {
+    const seq = ++requestSeqRef.current;
+    try {
+      setLoading(true);
+      setError("");
 
-    return matchesCourse && matchesSearch;
-  });
+      const params = {
+        page,
+        limit: APP_CONFIG.pagination.students,
+        sort,
+      };
+      if (selectedCourse !== "all") params.courseId = selectedCourse;
+      if (statusFilter !== "all") params.status = statusFilter;
+      if (debouncedSearch.trim()) params.search = debouncedSearch.trim();
 
-  const totalStudents = students.length;
-  const completedStudents = students.filter((student) => student.isCompleted).length;
-  const activeStudents = students.filter((student) => !student.isCompleted).length;
-  const averageProgress =
-    students.length > 0
-      ? Math.round(
-          students.reduce((sum, student) => sum + student.progress, 0) /
-            students.length
-        )
-      : 0;
+      const res = await getTeacherStudents(params);
+      if (seq !== requestSeqRef.current) return;
 
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-[#f8f7fb] flex items-center justify-center">
-        <div className="h-12 w-12 animate-spin rounded-full border-4 border-[#e7e0fb] border-t-[#6d28d9]"></div>
-      </div>
-    );
-  }
+      setStudents(res.data?.data || []);
+      if (res.data?.summary) setSummary(res.data.summary);
+      setPagination(res.data?.pagination || null);
+    } catch (err) {
+      if (seq !== requestSeqRef.current) return;
+      const message = getErrorMessage(err, "Failed to load student data");
+      setError(message);
+      toast.error(message);
+    } finally {
+      if (seq === requestSeqRef.current) setLoading(false);
+    }
+  }, [page, selectedCourse, statusFilter, debouncedSearch, sort]);
+
+  useEffect(() => {
+    loadStudents();
+  }, [loadStudents]);
 
   return (
     <TeacherLayout title="">
@@ -93,79 +96,90 @@ const Students = () => {
               View your enrolled students
             </h1>
             <p className="max-w-2xl text-base text-[#6b6680]">
-              Track student progress across your courses and review learning activity.
+              Track student progress across your courses and review learning
+              activity.
             </p>
           </div>
         </section>
 
-        <section className="grid gap-4 md:grid-cols-4">
-          <div className="rounded-[24px] border border-[#ece8f7] bg-white p-6 shadow-sm">
-            <p className="text-sm font-medium text-[#7a7392]">Total Students</p>
-            <p className="mt-3 text-4xl font-semibold text-[#1f1637]">
-              {totalStudents}
-            </p>
-          </div>
-          <div className="rounded-[24px] border border-[#ece8f7] bg-white p-6 shadow-sm">
-            <p className="text-sm font-medium text-[#7a7392]">Completed</p>
-            <p className="mt-3 text-4xl font-semibold text-[#1f1637]">
-              {completedStudents}
-            </p>
-          </div>
-          <div className="rounded-[24px] border border-[#ece8f7] bg-white p-6 shadow-sm">
-            <p className="text-sm font-medium text-[#7a7392]">In Progress</p>
-            <p className="mt-3 text-4xl font-semibold text-[#1f1637]">
-              {activeStudents}
-            </p>
-          </div>
-          <div className="rounded-[24px] border border-[#ece8f7] bg-white p-6 shadow-sm">
-            <p className="text-sm font-medium text-[#7a7392]">Avg Progress</p>
-            <p className="mt-3 text-4xl font-semibold text-[#1f1637]">
-              {averageProgress}%
-            </p>
-          </div>
+        <ErrorBanner message={error} onRetry={loadStudents} />
+
+        <section className="grid gap-4 sm:grid-cols-2 md:grid-cols-4">
+          {[
+            ["Total Students", summary.totalStudents],
+            ["Completed", summary.completedStudents],
+            ["In Progress", summary.activeStudents],
+            ["Avg Progress", `${summary.averageProgress}%`],
+          ].map(([label, value]) => (
+            <div
+              key={label}
+              className="rounded-[24px] border border-[#ece8f7] bg-white p-6 shadow-sm"
+            >
+              <p className="text-sm font-medium text-[#7a7392]">{label}</p>
+              <p className="mt-3 text-4xl font-semibold text-[#1f1637]">
+                {value}
+              </p>
+            </div>
+          ))}
         </section>
 
         <section className="rounded-[28px] border border-[#ece8f7] bg-white p-6 shadow-sm">
-          <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-            <div className="flex flex-wrap items-center gap-3">
-              <label className="text-sm font-medium text-[#4f4864]">
-                Filter by course
-              </label>
-              <select
-                value={selectedCourse}
-                onChange={(e) => setSelectedCourse(e.target.value)}
-                className="rounded-2xl border border-[#ddd6f3] px-4 py-3 text-sm text-[#1f1637] outline-none transition focus:border-[#6d28d9]"
-              >
-                <option value="all">All Courses</option>
-                {courses.map((course) => (
-                  <option key={course._id} value={course._id}>
-                    {course.title}
-                  </option>
-                ))}
-              </select>
-            </div>
+          <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
+            <select
+              value={selectedCourse}
+              onChange={(e) => setSelectedCourse(e.target.value)}
+              aria-label="Filter by course"
+              className="rounded-2xl border border-[#ddd6f3] px-4 py-3 text-sm text-[#1f1637] outline-none transition focus:border-[#6d28d9]"
+            >
+              <option value="all">All Courses</option>
+              {courses.map((course) => (
+                <option key={course._id} value={course._id}>
+                  {course.title}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              aria-label="Filter by status"
+              className="rounded-2xl border border-[#ddd6f3] px-4 py-3 text-sm text-[#1f1637] outline-none transition focus:border-[#6d28d9]"
+            >
+              <option value="all">All Statuses</option>
+              <option value="completed">Completed</option>
+              <option value="in-progress">In Progress</option>
+            </select>
+
+            <select
+              value={sort}
+              onChange={(e) => setSort(e.target.value)}
+              aria-label="Sort students"
+              className="rounded-2xl border border-[#ddd6f3] px-4 py-3 text-sm text-[#1f1637] outline-none transition focus:border-[#6d28d9]"
+            >
+              <option value="newest">Most Recent</option>
+              <option value="progress_desc">Highest Progress</option>
+              <option value="progress_asc">Lowest Progress</option>
+            </select>
 
             <input
               type="text"
-              placeholder="Search students"
+              placeholder="Search students or courses"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full rounded-2xl border border-[#ddd6f3] px-4 py-3 text-sm text-[#1f1637] outline-none transition focus:border-[#6d28d9] md:w-72"
+              className="w-full rounded-2xl border border-[#ddd6f3] px-4 py-3 text-sm text-[#1f1637] outline-none transition focus:border-[#6d28d9]"
             />
           </div>
         </section>
 
-        <section className="rounded-[28px] border border-[#ece8f7] bg-white shadow-sm overflow-hidden">
-          {filteredStudents.length === 0 ? (
-            <div className="px-6 py-16 text-center">
-              <h3 className="text-2xl font-semibold text-[#1f1637]">
-                No students found
-              </h3>
-              <p className="mt-2 text-sm text-[#6b6680]">
-                Try another course filter or search term.
-              </p>
-            </div>
-          ) : (
+        {loading ? (
+          <LoadingSpinner />
+        ) : students.length === 0 ? (
+          <EmptyState
+            title="No students found"
+            description="Try another course filter or search term."
+          />
+        ) : (
+          <section className="overflow-hidden rounded-[28px] border border-[#ece8f7] bg-white shadow-sm">
             <div className="overflow-x-auto">
               <table className="w-full min-w-[720px]">
                 <thead className="border-b border-[#ece8f7] bg-[#faf8ff]">
@@ -185,15 +199,15 @@ const Students = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredStudents.map((student) => (
+                  {students.map((student) => (
                     <tr key={student._id} className="border-b border-[#f2eefb]">
                       <td className="px-6 py-4">
                         <div>
                           <p className="font-medium text-[#1f1637]">
-                            {student.name || "Unknown"}
+                            {student.name}
                           </p>
                           <p className="mt-1 text-sm text-[#6b6680]">
-                            {student.email || "No email"}
+                            {student.email}
                           </p>
                         </div>
                       </td>
@@ -232,8 +246,14 @@ const Students = () => {
                 </tbody>
               </table>
             </div>
-          )}
-        </section>
+          </section>
+        )}
+
+        <Pagination
+          pagination={pagination}
+          onPageChange={setPage}
+          disabled={loading}
+        />
       </div>
     </TeacherLayout>
   );

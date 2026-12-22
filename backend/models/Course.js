@@ -38,4 +38,7 @@ const courseSchema = new mongoose.Schema(
   }
 );
 
+courseSchema.index({ createdBy: 1, isDeleted: 1, createdAt: -1 });
+courseSchema.index({ isPublished: 1, isDeleted: 1, createdAt: -1 });
+
 module.exports = mongoose.model("Course", courseSchema);

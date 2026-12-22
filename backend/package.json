@@ -5,7 +5,9 @@
   "scripts": {
     "test": "node --test tests/*.test.js",
     "start": "node server.js",
-    "seed:admin": "node scripts/seedAdmin.js"
+    "seed:admin": "node scripts/seedAdmin.js",
+    "db:check-indexes": "node scripts/checkIndexReadiness.js",
+    "db:reconcile-progress": "node scripts/reconcileProgress.js"
   },
   "keywords": [],
   "author": "Nikul kumar",
@@ -19,7 +21,6 @@
     "express-rate-limit": "^8.7.6",
     "helmet": "^9.0.0",
     "jsonwebtoken": "^9.0.3",
-    "mongodb": "^7.0.0",
     "mongoose": "^9.2.1",
     "multer": "^2.1.1"
   },

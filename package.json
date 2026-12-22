@@ -1,5 +1,5 @@
 {
-  "name": "eduvillage",
+  "name": "learnmax",
   "version": "1.0.0",
   "description": "LearnMax - E-learning platform by Nikul Kumar",
   "scripts": {
@@ -7,18 +7,11 @@
     "dev:frontend": "cd frontend && npm run dev",
     "dev:backend": "cd backend && npm run start",
     "build": "cd frontend && npm run build",
-    "start": "cd backend && npm run start"
+    "start": "cd backend && npm run start",
+    "test:backend": "cd backend && npm test",
+    "lint:frontend": "cd frontend && npm run lint"
   },
   "keywords": [],
-  "author": "Nikul kumar",
-  "license": "ISC",
-  "devDependencies": {
-    "autoprefixer": "^10.4.23",
-    "postcss": "^8.5.6",
-    "tailwindcss": "^4.1.18"
-  },
-  "dependencies": {
-    "@tailwindcss/postcss": "^4.1.18",
-    "react-hot-toast": "^2.6.0"
-  }
+  "author": "Nikul Kumar",
+  "license": "ISC"
 }
