@@ -6,23 +6,28 @@ const authorizeRoles = require("../middleware/role.middleware");
 
 const {
   createQuiz,
+  deleteQuiz,
   getQuizByCourse,
   submitQuiz,
   getMyQuizAttempts,
 } = require("../controllers/quiz.controller");
 
-// Teacher creates quiz
-router.post(
-  "/",
+// Teacher creates or updates quiz for owned course
+router.post("/", protect, authorizeRoles("teacher"), createQuiz);
+
+// Teacher deletes quiz for owned course
+router.delete(
+  "/course/:courseId",
   protect,
   authorizeRoles("teacher"),
-  createQuiz
+  deleteQuiz
 );
 
-// Student gets quiz by course
+// Role-aware quiz fetch (strips correctAnswer for students)
 router.get(
   "/course/:courseId",
   protect,
+  authorizeRoles("student", "teacher", "admin"),
   getQuizByCourse
 );
 
@@ -33,12 +38,7 @@ router.get(
   getMyQuizAttempts
 );
 
-// Student submits quiz
-router.post(
-  "/submit",
-  protect,
-  authorizeRoles("student"),
-  submitQuiz
-);
+// Enrolled student submits quiz
+router.post("/submit", protect, authorizeRoles("student"), submitQuiz);
 
 module.exports = router;

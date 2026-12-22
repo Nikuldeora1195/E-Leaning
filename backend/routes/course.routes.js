@@ -10,9 +10,9 @@ const {
   getCourseStudents,
   getMyCourses,
   togglePublish,
-   getCourseById,
-   getTeacherAnalytics,
-   updateCourse
+  getCourseById,
+  getTeacherAnalytics,
+  updateCourse,
 } = require("../controllers/course.controller");
 
 // Get all published courses (Student + Teacher + Admin)
@@ -24,38 +24,21 @@ router.get(
 );
 
 // Teacher creates course
-router.post(
-  "/",
-  protect,
-  authorizeRoles("teacher"),
-  createCourse
-);
+router.post("/", protect, authorizeRoles("teacher"), createCourse);
 
-// Publish course
-router.put(
-  "/:id/publish",
-  protect,
-  authorizeRoles("teacher"),
-  publishCourse
-);
+// Publish course (Teacher owner)
+router.put("/:id/publish", protect, authorizeRoles("teacher"), publishCourse);
 
-// Teacher dashboard - students in a course
+// Students in a course (Teacher owner + Admin read-only)
 router.get(
   "/:courseId/students",
   protect,
-  authorizeRoles("teacher"),
+  authorizeRoles("teacher", "admin"),
   getCourseStudents
 );
 
-
-
 // Teacher dashboard - my courses
-router.get(
-  "/my",
-  protect,
-  authorizeRoles("teacher"),
-  getMyCourses
-);
+router.get("/my", protect, authorizeRoles("teacher"), getMyCourses);
 
 router.get(
   "/teacher/analytics",
@@ -64,33 +47,18 @@ router.get(
   getTeacherAnalytics
 );
 
-
-// Course details (Student + Teacher)
+// Course details (Student + Teacher + Admin read-only)
 router.get(
   "/:id",
   protect,
-  authorizeRoles("student", "teacher"),
+  authorizeRoles("student", "teacher", "admin"),
   getCourseById
 );
 
-// Edit course
-router.put(
-  "/:id",
-  protect,
-  authorizeRoles("teacher"),
-  updateCourse
-);
+// Edit course (Teacher owner)
+router.put("/:id", protect, authorizeRoles("teacher"), updateCourse);
 
-
-
-
-router.patch(
-  "/:id/toggle",
-  protect,
-  authorizeRoles("teacher"),
-  togglePublish
-);
-
-
+// Toggle publish status (Teacher owner)
+router.patch("/:id/toggle", protect, authorizeRoles("teacher"), togglePublish);
 
 module.exports = router;

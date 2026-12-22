@@ -8,7 +8,12 @@ const {
   upsertCourseReview,
 } = require("../controllers/review.controller");
 
-router.get("/:courseId", protect, authorizeRoles("student", "teacher"), getCourseReviews);
+router.get(
+  "/:courseId",
+  protect,
+  authorizeRoles("student", "teacher", "admin"),
+  getCourseReviews
+);
 router.post("/:courseId", protect, authorizeRoles("student"), upsertCourseReview);
 
 module.exports = router;

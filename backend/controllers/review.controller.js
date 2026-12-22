@@ -1,10 +1,27 @@
 const Course = require("../models/Course");
 const Enrollment = require("../models/Enrollment");
 const Review = require("../models/Review");
+const { isValidObjectId } = require("../utils/validation");
 
 const getCourseReviews = async (req, res) => {
   try {
     const { courseId } = req.params;
+
+    if (!isValidObjectId(courseId)) {
+      return res.status(400).json({ message: "Invalid course ID" });
+    }
+
+    const course = await Course.findById(courseId).select(
+      "createdBy isPublished"
+    );
+    if (!course) {
+      return res.status(404).json({ message: "Course not found" });
+    }
+
+    const isOwner = course.createdBy.toString() === req.user.id;
+    if (!course.isPublished && req.user.role !== "admin" && !isOwner) {
+      return res.status(404).json({ message: "Course not found" });
+    }
 
     const reviews = await Review.find({ course: courseId })
       .populate("student", "name")
@@ -26,18 +43,22 @@ const getCourseReviews = async (req, res) => {
       totalReviews,
       averageRating,
     });
-  } catch (error) {
-    res.status(500).json({ message: error.message });
+  } catch {
+    res.status(500).json({ message: "Failed to load reviews" });
   }
 };
 
 const upsertCourseReview = async (req, res) => {
   try {
     const { courseId } = req.params;
-    const { rating, comment } = req.body;
+    const { rating, comment } = req.body || {};
 
-    const course = await Course.findById(courseId);
-    if (!course) {
+    if (!isValidObjectId(courseId)) {
+      return res.status(400).json({ message: "Invalid course ID" });
+    }
+
+    const course = await Course.findById(courseId).select("isPublished");
+    if (!course || !course.isPublished) {
       return res.status(404).json({ message: "Course not found" });
     }
 
@@ -54,8 +75,10 @@ const upsertCourseReview = async (req, res) => {
     }
 
     const parsedRating = Number(rating);
-    if (parsedRating < 1 || parsedRating > 5) {
-      return res.status(400).json({ message: "Rating must be between 1 and 5" });
+    if (!Number.isInteger(parsedRating) || parsedRating < 1 || parsedRating > 5) {
+      return res
+        .status(400)
+        .json({ message: "Rating must be an integer between 1 and 5" });
     }
 
     const review = await Review.findOneAndUpdate(
@@ -64,7 +87,7 @@ const upsertCourseReview = async (req, res) => {
         course: courseId,
         student: req.user.id,
         rating: parsedRating,
-        comment: comment?.trim() || "",
+        comment: typeof comment === "string" ? comment.trim().slice(0, 500) : "",
       },
       { new: true, upsert: true, setDefaultsOnInsert: true }
     ).populate("student", "name");
@@ -73,8 +96,8 @@ const upsertCourseReview = async (req, res) => {
       message: "Review saved successfully",
       review,
     });
-  } catch (error) {
-    res.status(500).json({ message: error.message });
+  } catch {
+    res.status(500).json({ message: "Failed to save review" });
   }
 };
 

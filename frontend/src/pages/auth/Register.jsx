@@ -89,7 +89,8 @@ const Register = () => {
                   <input
                     type={showPassword ? "text" : "password"}
                     className="w-full rounded-2xl border border-[#ddd6f3] px-4 py-3 pr-20 text-sm text-[#1f1637] outline-none transition focus:border-[#6d28d9]"
-                    placeholder="Create a password"
+                    placeholder="Create a password (min 8 characters)"
+                    minLength={8}
                     value={form.password}
                     onChange={(e) =>
                       setForm({ ...form, password: e.target.value })

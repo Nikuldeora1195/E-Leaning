@@ -82,6 +82,7 @@ const CourseContent = () => {
   const [sections, setSections] = useState([]);
   const [expanded, setExpanded] = useState(new Set());
   const [loading, setLoading] = useState(true);
+  const [accessError, setAccessError] = useState("");
   const [quiz, setQuiz] = useState(null);
   const [completedLessons, setCompletedLessons] = useState([]);
   const [progress, setProgress] = useState(0);
@@ -108,8 +109,9 @@ const CourseContent = () => {
   const loadContent = async () => {
     try {
       setLoading(true);
-      const [contentRes, quizRes, enrollRes] = await Promise.all([
-        getCourseContent(courseId),
+      setAccessError("");
+      const contentRes = await getCourseContent(courseId);
+      const [quizRes, enrollRes] = await Promise.all([
         getQuizByCourse(courseId).catch(() => ({ data: null })),
         isStudent ? getMyEnrollments().catch(() => ({ data: [] })) : Promise.resolve({ data: [] }),
       ]);
@@ -130,6 +132,13 @@ const CourseContent = () => {
     } catch (error) {
       if (error.response?.status === 401) {
         toast.error("Your session expired. Please log in again.");
+      } else if (error.response?.status === 403 || error.response?.status === 404) {
+        const msg =
+          error.response?.data?.message ||
+          "You do not have access to this course content.";
+        setAccessError(msg);
+        setSections([]);
+        setQuiz(null);
       } else if (!error.response) {
         toast.error("Backend is not reachable. Make sure the local server is running.");
       } else {
@@ -343,6 +352,28 @@ const CourseContent = () => {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#f8f7fb]">
         <div className="h-12 w-12 animate-spin rounded-full border-4 border-[#e7e0fb] border-t-[#6d28d9]"></div>
+      </div>
+    );
+  }
+
+  if (accessError) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#f8f7fb] px-4 py-10">
+        <div className="w-full max-w-xl rounded-[32px] border border-[#f5d0d0] bg-white p-10 text-center shadow-sm">
+          <span className="inline-flex rounded-full bg-[#fff1f1] px-4 py-1 text-sm font-medium text-[#b42318]">
+            Access Denied
+          </span>
+          <h1 className="mt-6 text-3xl font-semibold text-[#1f1637]">
+            Content Unavailable
+          </h1>
+          <p className="mt-3 text-sm leading-7 text-[#6b6680]">{accessError}</p>
+          <button
+            onClick={() => navigate(-1)}
+            className="mt-8 rounded-full bg-[#6d28d9] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#5b21b6]"
+          >
+            Go Back
+          </button>
+        </div>
       </div>
     );
   }

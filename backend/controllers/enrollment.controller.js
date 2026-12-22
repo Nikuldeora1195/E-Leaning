@@ -2,6 +2,7 @@ const Enrollment = require("../models/Enrollment");
 const Course = require("../models/Course");
 const Lesson = require("../models/Lesson");
 const Section = require("../models/Section");
+const { isValidObjectId } = require("../utils/validation");
 
 const recalculateEnrollmentProgress = async (enrollment, courseId) => {
   const sections = await Section.find({ course: courseId }).select("_id");
@@ -24,7 +25,9 @@ const recalculateEnrollmentProgress = async (enrollment, courseId) => {
 
   enrollment.progress = Math.min(100, Math.max(0, rawProgress));
   enrollment.isCompleted = totalLessons > 0 && enrollment.progress >= 100;
-  enrollment.completedAt = enrollment.isCompleted ? enrollment.completedAt || new Date() : null;
+  enrollment.completedAt = enrollment.isCompleted
+    ? enrollment.completedAt || new Date()
+    : null;
 };
 
 // ---------------------- COMPLETE LESSON ----------------------
@@ -32,6 +35,10 @@ const completeLesson = async (req, res) => {
   try {
     const { lessonId } = req.params;
     const userId = req.user.id;
+
+    if (!isValidObjectId(lessonId)) {
+      return res.status(400).json({ message: "Invalid lesson ID" });
+    }
 
     const lesson = await Lesson.findById(lessonId);
     if (!lesson) {
@@ -43,26 +50,32 @@ const completeLesson = async (req, res) => {
       return res.status(404).json({ message: "Section not found" });
     }
 
+    const course = await Course.findById(section.course).select("isPublished");
+    if (!course || !course.isPublished) {
+      return res.status(404).json({ message: "Course not available" });
+    }
+
     const enrollment = await Enrollment.findOne({
       student: userId,
       course: section.course,
     });
 
     if (!enrollment) {
-      return res.status(404).json({ message: "Not enrolled in course" });
+      return res.status(403).json({ message: "Not enrolled in course" });
     }
 
-    if (!enrollment.completedLessons.includes(lessonId)) {
+    const alreadyCompleted = enrollment.completedLessons.some(
+      (id) => id.toString() === lessonId
+    );
+    if (!alreadyCompleted) {
       enrollment.completedLessons.push(lessonId);
     }
 
     await recalculateEnrollmentProgress(enrollment, section.course);
-
     await enrollment.save();
 
     res.json(enrollment);
-  } catch (error) {
-    console.error("Complete lesson error:", error);
+  } catch {
     res.status(500).json({ message: "Lesson completion failed" });
   }
 };
@@ -72,6 +85,10 @@ const enrollInCourse = async (req, res) => {
   try {
     const courseId = req.params.courseId;
     const studentId = req.user.id;
+
+    if (!isValidObjectId(courseId)) {
+      return res.status(400).json({ message: "Invalid course ID" });
+    }
 
     const course = await Course.findOne({
       _id: courseId,
@@ -97,8 +114,8 @@ const enrollInCourse = async (req, res) => {
     });
 
     res.status(201).json(enrollment);
-  } catch (error) {
-    res.status(500).json({ message: error.message });
+  } catch {
+    res.status(500).json({ message: "Failed to enroll in course" });
   }
 };
 
@@ -128,43 +145,23 @@ const getMyCourses = async (req, res) => {
     }
 
     res.json(validEnrollments);
-  } catch (error) {
-    console.error("Get my courses error:", error);
-    res.status(500).json({ message: error.message });
+  } catch {
+    res.status(500).json({ message: "Failed to load enrollments" });
   }
 };
 
-// ---------------------- UPDATE PROGRESS ----------------------
-const updateProgress = async (req, res) => {
-  try {
-    const { enrollmentId } = req.params;
-    const { progress } = req.body;
-
-    const enrollment = await Enrollment.findById(enrollmentId);
-
-    if (!enrollment) {
-      return res.status(404).json({ message: "Enrollment not found" });
-    }
-
-    if (enrollment.student.toString() !== req.user.id) {
-      return res.status(403).json({ message: "Unauthorized" });
-    }
-
-    enrollment.progress = Math.min(100, Math.max(0, Number(progress) || 0));
-    enrollment.isCompleted = enrollment.progress >= 100;
-    enrollment.completedAt = enrollment.isCompleted ? enrollment.completedAt || new Date() : null;
-
-    await enrollment.save();
-    res.json(enrollment);
-  } catch (error) {
-    res.status(500).json({ message: error.message });
-  }
+// ---------------------- UPDATE PROGRESS (DISABLED) ----------------------
+const updateProgress = async (_req, res) => {
+  return res.status(403).json({
+    message:
+      "Manual progress updates are disabled. Progress is calculated automatically from completed lessons.",
+  });
 };
 
-// ✅ SINGLE EXPORT STYLE (NO MIXING)
 module.exports = {
   enrollInCourse,
   getMyCourses,
   updateProgress,
   completeLesson,
+  recalculateEnrollmentProgress,
 };

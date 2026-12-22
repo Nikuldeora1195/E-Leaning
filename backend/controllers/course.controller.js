@@ -1,24 +1,28 @@
-// const { completeLesson } = require("../../frontend/src/api/courseApi");
 const Course = require("../models/Course");
 const Enrollment = require("../models/Enrollment");
 const Review = require("../models/Review");
+const { isValidObjectId } = require("../utils/validation");
 
 // ===============================
 // CREATE COURSE (TEACHER)
 // ===============================
 const createCourse = async (req, res) => {
   try {
-    const { title, description } = req.body;
+    const { title, description } = req.body || {};
 
-    if (!title || !description) {
+    const trimmedTitle = typeof title === "string" ? title.trim() : "";
+    const trimmedDescription =
+      typeof description === "string" ? description.trim() : "";
+
+    if (!trimmedTitle || !trimmedDescription) {
       return res.status(400).json({
         message: "Title and description are required",
       });
     }
 
     const course = await Course.create({
-      title,
-      description,
+      title: trimmedTitle,
+      description: trimmedDescription,
       createdBy: req.user.id,
     });
 
@@ -26,9 +30,8 @@ const createCourse = async (req, res) => {
       message: "Course created successfully",
       course,
     });
-  } catch (error) {
-    console.error("Create course error:", error);
-    res.status(500).json({ message: error.message });
+  } catch {
+    res.status(500).json({ message: "Failed to create course" });
   }
 };
 
@@ -39,32 +42,38 @@ const getCourses = async (req, res) => {
   try {
     const { search } = req.query;
 
-    let filter = { isPublished: true };
+    const filter = { isPublished: true };
 
-    // If search query exists
-    if (search) {
+    if (typeof search === "string" && search.trim()) {
+      const escaped = search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       filter.$or = [
-        { title: { $regex: search, $options: "i" } },
-        { description: { $regex: search, $options: "i" } },
+        { title: { $regex: escaped, $options: "i" } },
+        { description: { $regex: escaped, $options: "i" } },
       ];
     }
 
-    const courses = await Course.find(filter)
-      .populate("createdBy", "name email");
+    const courses = await Course.find(filter).populate(
+      "createdBy",
+      "name email"
+    );
 
     res.json(courses);
-  } catch (error) {
-    res.status(500).json({ message: error.message });
+  } catch {
+    res.status(500).json({ message: "Failed to load courses" });
   }
 };
 
-
 // ===============================
-// PUBLISH COURSE
+// PUBLISH COURSE (OWNER TEACHER)
 // ===============================
 const publishCourse = async (req, res) => {
   try {
-    const course = await Course.findById(req.params.id);
+    const { id } = req.params;
+    if (!isValidObjectId(id)) {
+      return res.status(400).json({ message: "Invalid course ID" });
+    }
+
+    const course = await Course.findById(id);
 
     if (!course) {
       return res.status(404).json({ message: "Course not found" });
@@ -80,23 +89,31 @@ const publishCourse = async (req, res) => {
     await course.save();
 
     res.json({ message: "Course published successfully" });
-  } catch (error) {
-    res.status(500).json({ message: error.message });
+  } catch {
+    res.status(500).json({ message: "Failed to publish course" });
   }
 };
 
 // ===============================
-// GET STUDENTS OF COURSE
+// GET STUDENTS OF COURSE (OWNER TEACHER OR ADMIN READ-ONLY)
 // ===============================
 const getCourseStudents = async (req, res) => {
   try {
-    const course = await Course.findById(req.params.courseId);
+    const { courseId } = req.params;
+    if (!isValidObjectId(courseId)) {
+      return res.status(400).json({ message: "Invalid course ID" });
+    }
+
+    const course = await Course.findById(courseId);
 
     if (!course) {
       return res.status(404).json({ message: "Course not found" });
     }
 
-    if (course.createdBy.toString() !== req.user.id) {
+    if (
+      req.user.role !== "admin" &&
+      course.createdBy.toString() !== req.user.id
+    ) {
       return res
         .status(403)
         .json({ message: "Not allowed to view enrollments" });
@@ -107,8 +124,8 @@ const getCourseStudents = async (req, res) => {
     }).populate("student", "name email");
 
     res.json(enrollments);
-  } catch (error) {
-    res.status(500).json({ message: error.message });
+  } catch {
+    res.status(500).json({ message: "Failed to load course students" });
   }
 };
 
@@ -122,34 +139,51 @@ const getMyCourses = async (req, res) => {
     });
 
     res.json(courses);
-  } catch (error) {
+  } catch {
     res.status(500).json({
-      message: error.message,
+      message: "Failed to load courses",
     });
   }
 };
 
-
-// Edit course (Teacher only)
+// Edit course (Owner Teacher only)
 const updateCourse = async (req, res) => {
   try {
-    const { title, description } = req.body;
+    const { id } = req.params;
+    if (!isValidObjectId(id)) {
+      return res.status(400).json({ message: "Invalid course ID" });
+    }
 
-    const course = await Course.findById(req.params.id);
+    const { title, description } = req.body || {};
+
+    const course = await Course.findById(id);
 
     if (!course) {
       return res.status(404).json({ message: "Course not found" });
     }
 
-    // Ownership check
     if (course.createdBy.toString() !== req.user.id) {
       return res
         .status(403)
         .json({ message: "Not allowed to edit this course" });
     }
 
-    course.title = title || course.title;
-    course.description = description || course.description;
+    if (title !== undefined) {
+      const trimmedTitle = typeof title === "string" ? title.trim() : "";
+      if (!trimmedTitle) {
+        return res.status(400).json({ message: "Title cannot be empty" });
+      }
+      course.title = trimmedTitle;
+    }
+
+    if (description !== undefined) {
+      const trimmedDescription =
+        typeof description === "string" ? description.trim() : "";
+      if (!trimmedDescription) {
+        return res.status(400).json({ message: "Description cannot be empty" });
+      }
+      course.description = trimmedDescription;
+    }
 
     await course.save();
 
@@ -157,42 +191,66 @@ const updateCourse = async (req, res) => {
       message: "Course updated successfully",
       course,
     });
-  } catch (error) {
-    res.status(500).json({ message: error.message });
+  } catch {
+    res.status(500).json({ message: "Failed to update course" });
   }
 };
 
-
 const togglePublish = async (req, res) => {
-  const course = await Course.findById(req.params.id);
-
-  if (!course) return res.status(404).json({ message: "Course not found" });
-
-  if (course.createdBy.toString() !== req.user.id)
-    return res.status(403).json({ message: "Not allowed" });
-
-  course.isPublished = !course.isPublished;
-  await course.save();
-
-  res.json({
-    message: course.isPublished
-      ? "Course published"
-      : "Course unpublished",
-    isPublished: course.isPublished,
-  });
-};
-
-const getCourseById = async (req, res) => {
   try {
-    const course = await Course.findById(req.params.id);
+    const { id } = req.params;
+    if (!isValidObjectId(id)) {
+      return res.status(400).json({ message: "Invalid course ID" });
+    }
+
+    const course = await Course.findById(id);
 
     if (!course) {
       return res.status(404).json({ message: "Course not found" });
     }
 
+    if (course.createdBy.toString() !== req.user.id) {
+      return res.status(403).json({ message: "Not allowed" });
+    }
+
+    course.isPublished = !course.isPublished;
+    await course.save();
+
+    res.json({
+      message: course.isPublished ? "Course published" : "Course unpublished",
+      isPublished: course.isPublished,
+    });
+  } catch {
+    res.status(500).json({ message: "Failed to update publish status" });
+  }
+};
+
+const getCourseById = async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!isValidObjectId(id)) {
+      return res.status(400).json({ message: "Invalid course ID" });
+    }
+
+    const course = await Course.findById(id).populate(
+      "createdBy",
+      "name email"
+    );
+
+    if (!course) {
+      return res.status(404).json({ message: "Course not found" });
+    }
+
+    const isOwner =
+      course.createdBy && course.createdBy._id.toString() === req.user.id;
+
+    if (!course.isPublished && req.user.role !== "admin" && !isOwner) {
+      return res.status(404).json({ message: "Course not found" });
+    }
+
     res.json(course);
-  } catch (error) {
-    res.status(500).json({ message: error.message });
+  } catch {
+    res.status(500).json({ message: "Failed to load course" });
   }
 };
 
@@ -281,15 +339,10 @@ const getTeacherAnalytics = async (req, res) => {
       averageRating,
       topCourses,
     });
-  } catch (error) {
-    res.status(500).json({ message: error.message });
+  } catch {
+    res.status(500).json({ message: "Failed to load analytics" });
   }
 };
-
-
-
-
-
 
 module.exports = {
   createCourse,
@@ -298,9 +351,7 @@ module.exports = {
   getCourseStudents,
   getMyCourses,
   togglePublish,
-getCourseById,
+  getCourseById,
   getTeacherAnalytics,
-// completeLesson,
-  // getCourseById,
-  updateCourse
+  updateCourse,
 };

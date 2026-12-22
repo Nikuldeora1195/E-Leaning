@@ -1,18 +1,24 @@
 const User = require("../models/User");
 const Course = require("../models/Course");
 const Enrollment = require("../models/Enrollment");
+const { isValidObjectId, sanitizeUser } = require("../utils/validation");
+
+const ALLOWED_ROLES = new Set(["student", "teacher", "admin"]);
+
+const countActiveAdmins = async () =>
+  User.countDocuments({ role: "admin", isActive: true });
 
 /**
  * @desc Get all users
  * @route GET /api/admin/users
  * @access Admin
  */
-const getAllUsers = async (req, res) => {
+const getAllUsers = async (_req, res) => {
   try {
-    const users = await User.find().select("-password");
-    res.json(users);
-  } catch (error) {
-    res.status(500).json({ message: error.message });
+    const users = await User.find();
+    res.json(users.map(sanitizeUser));
+  } catch {
+    res.status(500).json({ message: "Failed to load users" });
   }
 };
 
@@ -23,10 +29,36 @@ const getAllUsers = async (req, res) => {
  */
 const updateUserRole = async (req, res) => {
   try {
-    const { role } = req.body;
-    const user = await User.findById(req.params.id);
+    const { id } = req.params;
+    const { role } = req.body || {};
 
-    if (!user) return res.status(404).json({ message: "User not found" });
+    if (!isValidObjectId(id)) {
+      return res.status(400).json({ message: "Invalid user ID" });
+    }
+
+    if (typeof role !== "string" || !ALLOWED_ROLES.has(role)) {
+      return res.status(400).json({ message: "Invalid role value" });
+    }
+
+    const user = await User.findById(id);
+    if (!user) {
+      return res.status(404).json({ message: "User not found" });
+    }
+
+    if (user._id.toString() === req.user.id && role !== "admin") {
+      return res.status(400).json({
+        message: "Administrators cannot demote their own account",
+      });
+    }
+
+    if (user.role === "admin" && user.isActive && role !== "admin") {
+      const activeAdmins = await countActiveAdmins();
+      if (activeAdmins <= 1) {
+        return res.status(400).json({
+          message: "Cannot remove the last active administrator",
+        });
+      }
+    }
 
     user.role = role;
     if (role === "teacher") {
@@ -36,38 +68,58 @@ const updateUserRole = async (req, res) => {
     }
     await user.save();
 
-    res.json({ message: "User role updated", user });
-  } catch (error) {
-    res.status(500).json({ message: error.message });
+    res.json({ message: "User role updated", user: sanitizeUser(user) });
+  } catch {
+    res.status(500).json({ message: "Failed to update user role" });
   }
 };
 
+/**
+ * @desc Approve or reject teacher access request
+ * @route PUT /api/admin/users/:id/teacher-request
+ * @access Admin
+ */
 const reviewTeacherRequest = async (req, res) => {
   try {
-    const { action } = req.body;
-    const user = await User.findById(req.params.id);
+    const { id } = req.params;
+    const { action } = req.body || {};
 
-    if (!user) return res.status(404).json({ message: "User not found" });
+    if (!isValidObjectId(id)) {
+      return res.status(400).json({ message: "Invalid user ID" });
+    }
+
+    if (action !== "approve" && action !== "reject") {
+      return res.status(400).json({ message: "Invalid review action" });
+    }
+
+    const user = await User.findById(id);
+    if (!user) {
+      return res.status(404).json({ message: "User not found" });
+    }
 
     if (user.teacherRequestStatus !== "requested") {
       return res.status(400).json({ message: "No pending teacher request" });
     }
 
+    if (user.role === "admin") {
+      return res.status(400).json({
+        message: "Cannot change an administrator's role via teacher review",
+      });
+    }
+
     if (action === "approve") {
       user.role = "teacher";
       user.teacherRequestStatus = "approved";
-    } else if (action === "reject") {
+    } else {
       user.role = "student";
       user.teacherRequestStatus = "rejected";
-    } else {
-      return res.status(400).json({ message: "Invalid review action" });
     }
 
     await user.save();
 
-    res.json({ message: "Teacher request updated", user });
-  } catch (error) {
-    res.status(500).json({ message: error.message });
+    res.json({ message: "Teacher request updated", user: sanitizeUser(user) });
+  } catch {
+    res.status(500).json({ message: "Failed to review teacher request" });
   }
 };
 
@@ -78,15 +130,38 @@ const reviewTeacherRequest = async (req, res) => {
  */
 const toggleUserStatus = async (req, res) => {
   try {
-    const user = await User.findById(req.params.id);
-    if (!user) return res.status(404).json({ message: "User not found" });
+    const { id } = req.params;
+
+    if (!isValidObjectId(id)) {
+      return res.status(400).json({ message: "Invalid user ID" });
+    }
+
+    const user = await User.findById(id);
+    if (!user) {
+      return res.status(404).json({ message: "User not found" });
+    }
+
+    if (user._id.toString() === req.user.id && user.isActive) {
+      return res.status(400).json({
+        message: "Administrators cannot disable their own account",
+      });
+    }
+
+    if (user.role === "admin" && user.isActive) {
+      const activeAdmins = await countActiveAdmins();
+      if (activeAdmins <= 1) {
+        return res.status(400).json({
+          message: "Cannot disable the last active administrator",
+        });
+      }
+    }
 
     user.isActive = !user.isActive;
     await user.save();
 
-    res.json({ message: "User status updated", user });
-  } catch (error) {
-    res.status(500).json({ message: error.message });
+    res.json({ message: "User status updated", user: sanitizeUser(user) });
+  } catch {
+    res.status(500).json({ message: "Failed to update user status" });
   }
 };
 
@@ -95,12 +170,12 @@ const toggleUserStatus = async (req, res) => {
  * @route GET /api/admin/courses
  * @access Admin
  */
-const getAllCourses = async (req, res) => {
+const getAllCourses = async (_req, res) => {
   try {
     const courses = await Course.find().populate("createdBy", "name email");
     res.json(courses);
-  } catch (error) {
-    res.status(500).json({ message: error.message });
+  } catch {
+    res.status(500).json({ message: "Failed to load courses" });
   }
 };
 
@@ -111,10 +186,20 @@ const getAllCourses = async (req, res) => {
  */
 const deleteCourse = async (req, res) => {
   try {
-    await Course.findByIdAndDelete(req.params.id);
+    const { id } = req.params;
+
+    if (!isValidObjectId(id)) {
+      return res.status(400).json({ message: "Invalid course ID" });
+    }
+
+    const deleted = await Course.findByIdAndDelete(id);
+    if (!deleted) {
+      return res.status(404).json({ message: "Course not found" });
+    }
+
     res.json({ message: "Course deleted" });
-  } catch (error) {
-    res.status(500).json({ message: error.message });
+  } catch {
+    res.status(500).json({ message: "Failed to delete course" });
   }
 };
 
@@ -123,16 +208,30 @@ const deleteCourse = async (req, res) => {
  * @route GET /api/admin/stats
  * @access Admin
  */
-const getAdminStats = async (req, res) => {
+const getAdminStats = async (_req, res) => {
   try {
-    const totalUsers = await User.countDocuments();
-    const totalStudents = await User.countDocuments({ role: "student" });
-    const totalTeachers = await User.countDocuments({ role: "teacher" });
-    const pendingTeacherRequests = await User.countDocuments({
-      teacherRequestStatus: "requested",
-    });
-    const totalCourses = await Course.countDocuments();
-    const totalEnrollments = await Enrollment.countDocuments();
+    const [
+      totalUsers,
+      totalStudents,
+      totalTeachers,
+      pendingTeacherRequests,
+      totalCourses,
+      totalEnrollments,
+      completedEnrollments,
+    ] = await Promise.all([
+      User.countDocuments(),
+      User.countDocuments({ role: "student" }),
+      User.countDocuments({ role: "teacher" }),
+      User.countDocuments({ teacherRequestStatus: "requested" }),
+      Course.countDocuments(),
+      Enrollment.countDocuments(),
+      Enrollment.countDocuments({ isCompleted: true }),
+    ]);
+
+    const completionRate =
+      totalEnrollments > 0
+        ? Math.round((completedEnrollments / totalEnrollments) * 100)
+        : 0;
 
     res.json({
       totalUsers,
@@ -141,10 +240,10 @@ const getAdminStats = async (req, res) => {
       pendingTeacherRequests,
       totalCourses,
       totalEnrollments,
-      completionRate: 65 // simulated
+      completionRate,
     });
-  } catch (error) {
-    res.status(500).json({ message: error.message });
+  } catch {
+    res.status(500).json({ message: "Failed to load admin stats" });
   }
 };
 
@@ -155,5 +254,5 @@ module.exports = {
   toggleUserStatus,
   getAllCourses,
   deleteCourse,
-  getAdminStats
+  getAdminStats,
 };
