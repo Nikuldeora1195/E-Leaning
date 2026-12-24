@@ -200,4 +200,4 @@ See [docs/TESTING_GUIDE.md](docs/TESTING_GUIDE.md) and [docs/DEPLOYMENT_GUIDE.md
 
 ## License
 
-ISC — See [LICENSE](LICENSE).
+MIT — Copyright (c) 2025-2026 Nikul Kumar. See [LICENSE](LICENSE).

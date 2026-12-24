@@ -13,7 +13,7 @@
   },
   "keywords": [],
   "author": "Nikul kumar",
-  "license": "ISC",
+  "license": "MIT",
   "description": "LearnMax - E-learning platform by Nikul Kumar",
   "dependencies": {
     "bcryptjs": "^3.0.3",

@@ -1,55 +1,23 @@
-# 🤝 Contributing to CivoraX Internship Repository
+# Contributing to LearnMax LMS
 
-Thank you for your interest in contributing to the CivoraX Internship Program repository!
+Thank you for your interest in contributing to **LearnMax LMS**, maintained by **Nikul Kumar**.
 
-## 📋 How to Contribute
+## How to Contribute
 
-### For Interns
+1. Fork this repository.
+2. Create a feature branch (`git checkout -b feat/your-change`).
+3. Make your changes and follow the existing MVC + Service architecture.
+4. Run the relevant checks before opening a pull request:
+   - Backend: `cd backend && npm test`
+   - Frontend: `cd frontend && npm run lint && npm test && npm run build`
+5. Commit with clear messages and open a Pull Request.
 
-1. **Fork** this repository (or use the repo created by GitHub Classroom)
-2. **Open the repository in GitHub/web editor/Codespaces** (no need to clone locally)
-3. **Create a branch** for your changes
-4. **Make your changes** and commit them
-5. **Push** to your fork or Classroom repo
-6. **Open a Pull Request**
+## Guidelines
 
-### Contribution Guidelines
+- Never commit `.env` files, real credentials, or runtime uploads.
+- Keep pull requests focused and include tests for new behavior or bug fixes.
+- Update relevant documentation under `docs/` when changing APIs or configuration.
 
-- Follow the coding standards provided during onboarding
-- Write clear commit messages
-- Test your code before submitting
-- Document your changes appropriately
+## Reporting Issues
 
-## 📁 Project Structure
-
-```
-CivoraX-Internship-2025-26/
-├── README.md              # Main documentation
-├── CONTRIBUTING.md        # Contribution guidelines
-├── CODE_OF_CONDUCT.md     # Code of conduct
-├── LICENSE                # MIT License
-├── docs/                  # Additional documentation
-│   ├── getting-started.md
-│   ├── tech-stack.md
-│   └── faq.md
-└── resources/             # Helpful resources
-    ├── links.md
-    └── tutorials.md
-```
-
-## 🐛 Reporting Issues
-
-If you find any issues or have suggestions:
-
-1. Check if the issue already exists
-2. Create a new issue with a clear description
-3. Add relevant labels
-4. Provide steps to reproduce (if applicable)
-
-## 💬 Questions?
-
-Reach out to us at [contact@civoranexus.com](mailto:contact@civoranexus.com)
-
----
-
-Happy Contributing! 🚀
+Open a GitHub issue with clear steps to reproduce, expected vs. actual behavior, and relevant logs (with any secrets redacted).
