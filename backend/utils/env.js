@@ -27,15 +27,19 @@ const validateEnv = () => {
   }
 
   if (rawProvider === "cloudinary") {
+    const hasCloudinaryUrl =
+      typeof process.env.CLOUDINARY_URL === "string" &&
+      process.env.CLOUDINARY_URL.trim().startsWith("cloudinary://");
+
     const missingCloudinary = [
       "CLOUDINARY_CLOUD_NAME",
       "CLOUDINARY_API_KEY",
       "CLOUDINARY_API_SECRET",
     ].filter((key) => !process.env[key] || !String(process.env[key]).trim());
 
-    if (missingCloudinary.length > 0) {
+    if (!hasCloudinaryUrl && missingCloudinary.length > 0) {
       throw new Error(
-        `STORAGE_PROVIDER=cloudinary requires: ${missingCloudinary.join(", ")}`
+        `STORAGE_PROVIDER=cloudinary requires CLOUDINARY_URL or all of: ${missingCloudinary.join(", ")}`
       );
     }
   } else if (

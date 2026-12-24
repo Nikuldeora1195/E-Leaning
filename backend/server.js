@@ -6,7 +6,8 @@ const createApp = require("./app");
 
 dotenv.config();
 
-const PORT = process.env.PORT || 5000;
+const PORT = Number(process.env.PORT) || 5000;
+const HOST = process.env.HOST || "0.0.0.0";
 
 let server = null;
 let isShuttingDown = false;
@@ -47,8 +48,8 @@ const startServer = async () => {
     await connectDB();
 
     const app = createApp();
-    server = app.listen(PORT, () => {
-      console.log(`Server running on port ${PORT}`);
+    server = app.listen(PORT, HOST, () => {
+      console.log(`Server running on ${HOST}:${PORT}`);
     });
 
     process.on("SIGTERM", () => shutdown("SIGTERM"));

@@ -15,6 +15,9 @@
   "author": "Nikul kumar",
   "license": "MIT",
   "description": "LearnMax - E-learning platform by Nikul Kumar",
+  "engines": {
+    "node": ">=22.13.0 <23"
+  },
   "dependencies": {
     "bcryptjs": "^3.0.3",
     "cloudinary": "^2.12.0",

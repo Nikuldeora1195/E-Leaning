@@ -58,23 +58,31 @@ const getCloudinaryClient = () => {
   const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
   const apiKey = process.env.CLOUDINARY_API_KEY;
   const apiSecret = process.env.CLOUDINARY_API_SECRET;
+  const cloudinaryUrl =
+    typeof process.env.CLOUDINARY_URL === "string"
+      ? process.env.CLOUDINARY_URL.trim()
+      : "";
 
-  if (!cloudName || !apiKey || !apiSecret) {
-    const err = new Error(
-      "Cloudinary storage is enabled but credentials are missing"
-    );
-    err.statusCode = 500;
-    throw err;
+  if (cloudName && apiKey && apiSecret) {
+    cloudinary.config({
+      cloud_name: cloudName,
+      api_key: apiKey,
+      api_secret: apiSecret,
+      secure: true,
+    });
+    return cloudinary;
   }
 
-  cloudinary.config({
-    cloud_name: cloudName,
-    api_key: apiKey,
-    api_secret: apiSecret,
-    secure: true,
-  });
+  if (cloudinaryUrl.startsWith("cloudinary://")) {
+    cloudinary.config({ secure: true });
+    return cloudinary;
+  }
 
-  return cloudinary;
+  const err = new Error(
+    "Cloudinary storage is enabled but credentials are missing"
+  );
+  err.statusCode = 500;
+  throw err;
 };
 
 const resolveSafeLocalPath = (baseDir, relativePath) => {

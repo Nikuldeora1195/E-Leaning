@@ -1,7 +1,25 @@
 import axios from "axios";
 
+const resolveApiBaseUrl = () => {
+  const raw = import.meta.env.VITE_API_BASE_URL;
+  const cleaned =
+    typeof raw === "string" ? raw.trim().replace(/\/+$/, "") : "";
+
+  if (cleaned) {
+    return cleaned;
+  }
+
+  if (import.meta.env.PROD) {
+    console.error(
+      "VITE_API_BASE_URL is not configured for production. Set it in Vercel (e.g., https://your-backend.onrender.com/api) or use /api behind Nginx."
+    );
+  }
+
+  return "http://localhost:5000/api";
+};
+
 const axiosInstance = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL || "http://localhost:5000/api",
+  baseURL: resolveApiBaseUrl(),
 });
 
 let hasHandledUnauthorized = false;

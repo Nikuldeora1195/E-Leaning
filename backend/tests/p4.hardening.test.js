@@ -298,7 +298,15 @@ describe("LearnMax P4 Final Hardening & Concurrency Regression Suite", () => {
 
       process.env.STORAGE_PROVIDER = "cloudinary";
       delete process.env.CLOUDINARY_CLOUD_NAME;
+      delete process.env.CLOUDINARY_API_KEY;
+      delete process.env.CLOUDINARY_API_SECRET;
+      delete process.env.CLOUDINARY_URL;
       assert.throws(() => validateEnv(), /CLOUDINARY_CLOUD_NAME/i);
+
+      // Accepts valid CLOUDINARY_URL when separate keys are omitted
+      process.env.CLOUDINARY_URL = "cloudinary://test_key:test_secret@test_cloud";
+      assert.doesNotThrow(() => validateEnv());
+      delete process.env.CLOUDINARY_URL;
 
       process.env.STORAGE_PROVIDER = "s3-invalid";
       assert.throws(() => validateEnv(), /Invalid STORAGE_PROVIDER/i);
