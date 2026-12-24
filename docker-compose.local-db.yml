@@ -1,0 +1,31 @@
+# Compose override for running LearnMax with an isolated local MongoDB container.
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.local-db.yml --env-file .env.docker up --build -d
+
+services:
+  mongodb:
+    image: mongo:7
+    container_name: learnmax-mongodb
+    restart: unless-stopped
+    # No host port published by default — reachable only on internal Docker network.
+    volumes:
+      - mongo_data:/data/db
+    networks:
+      - learnmax-net
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')", "--quiet"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  backend:
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    environment:
+      MONGO_URI: ${LOCAL_MONGO_URI:-mongodb://mongodb:27017/learnmax}
+      MONGOOSE_AUTO_INDEX: ${MONGOOSE_AUTO_INDEX:-true}
+
+volumes:
+  mongo_data:

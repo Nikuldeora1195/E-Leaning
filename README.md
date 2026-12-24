@@ -148,6 +148,28 @@ npm run seed:admin
 
 ---
 
+## Docker Quick Start
+
+Run the full stack in containers (frontend exposed on `http://localhost:3000` via Nginx reverse proxy):
+
+```bash
+cp .env.docker.example .env.docker
+# Edit .env.docker with your MongoDB Atlas URI, JWT_SECRET, Cloudinary, and SMTP values
+
+# Production-style (MongoDB Atlas)
+docker compose --env-file .env.docker up --build -d
+
+# Production-style (isolated local MongoDB container)
+docker compose -f docker-compose.yml -f docker-compose.local-db.yml --env-file .env.docker up --build -d
+
+# Development (hot reload on localhost:5173 & localhost:5000)
+docker compose -f docker-compose.dev.yml up
+```
+
+See [docs/DOCKER_SETUP_GUIDE.md](docs/DOCKER_SETUP_GUIDE.md) for full details, logs, volumes, and VPS deployment.
+
+---
+
 ## Testing & Verification Commands
 
 ```bash
@@ -195,6 +217,7 @@ See [docs/TESTING_GUIDE.md](docs/TESTING_GUIDE.md) and [docs/DEPLOYMENT_GUIDE.md
 - [Database Schema](docs/DATABASE_SCHEMA.md)
 - [Testing Guide](docs/TESTING_GUIDE.md)
 - [Deployment Guide](docs/DEPLOYMENT_GUIDE.md)
+- [Docker Setup Guide](docs/DOCKER_SETUP_GUIDE.md)
 - [Changelog](CHANGELOG.md)
 - [P4 Implementation Report](docs/LEARNMAX_P4_IMPLEMENTATION_REPORT.md)
 

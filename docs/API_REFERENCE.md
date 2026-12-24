@@ -65,7 +65,7 @@ Authentication: `Authorization: Bearer <jwt>` (for protected endpoints)
 
 ## Enrollments, Quizzes, Certificates, Reviews & Announcements
 
-- **Enrollments (`/api/enroll`):** `POST /:courseId`, `GET /my-courses` (strictly read-only), `PATCH /lessons/:lessonId/complete`, `PUT /:courseId/progress` (disabled `403`).
+- **Enrollments (`/api/enroll`):** `POST /:courseId`, `GET /my-courses` (strictly read-only), `PUT /lesson/:lessonId/complete`, `PUT /progress/:enrollmentId` (disabled `403`).
 - **Quizzes (`/api/quizzes`):** `POST /` (Owner T), `DELETE /:quizId` (Owner T), `GET /course/:courseId` (strips `correctAnswer` for students), `POST /submit` (Enrolled S, server-scored), `GET /my-attempts` (S).
 - **Assignments (`/api/assignments`):**
   - `GET /course/:courseId` (Enrolled S published only, Owner T, A read-only)
@@ -76,7 +76,7 @@ Authentication: `Authorization: Bearer <jwt>` (for protected endpoints)
   - `GET /:assignmentId/submissions` (Owner T, A read-only)
   - `GET /submissions/:submissionId/attachment` (Submitting S, Owner T, A read-only)
   - `PATCH /submissions/:submissionId/grade` (Owner T only)
-- **Certificates (`/api/certificates`):** `GET /my`, `GET /enrollment/:enrollmentId`, `POST /generate/:enrollmentId`, `GET /verify/:code` (public).
+- **Certificates (`/api/certificates`):** `GET /my`, `GET /:enrollmentId`, `POST /:enrollmentId`, `GET /verify/:code` (public).
 - **Reviews (`/api/reviews`):** `GET /course/:courseId` (paginated), `POST /course/:courseId` (completed enrolled S only).
 - **Announcements (`/api/notifications`):** `GET /` (paginated, role-scoped), `POST /` (T owned course or A global/course).
 

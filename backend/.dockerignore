@@ -1,0 +1,17 @@
+node_modules
+.env
+.env.*
+!.env.example
+npm-debug.log*
+*.log
+storage
+uploads/*
+!uploads/.gitkeep
+tests
+coverage
+.git
+.gitignore
+README.md
+API_DOCUMENTATION.md
+Dockerfile
+.dockerignore
