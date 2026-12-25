@@ -17,23 +17,15 @@ const Quiz = require("../models/Quiz");
 const QuizAttempt = require("../models/QuizAttempt");
 const Notification = require("../models/Notification");
 
+const {
+  resolveSuiteMongoUri,
+  connectSuiteDb,
+  clearSuiteCollections,
+  dropAndDisconnectSuiteDb,
+} = require("./helpers/testDb");
+
 const TEST_JWT_SECRET = "test_only_jwt_secret_at_least_32_characters_long_12345";
-const DEFAULT_TEST_DB = `mongodb://127.0.0.1:27017/learnmax_p0_test_${process.pid}_${Date.now()}`;
-const TEST_MONGO_URI = process.env.TEST_MONGO_URI || DEFAULT_TEST_DB;
-
-const assertSafeTestMongoUri = (uri) => {
-  const parsed = new URL(uri);
-  const host = parsed.hostname;
-  const dbName = parsed.pathname.replace(/^\//, "");
-  const isLocal = host === "127.0.0.1" || host === "localhost";
-  const isTestDb = /test/i.test(dbName);
-
-  if (!isLocal || !isTestDb) {
-    throw new Error(
-      `Refusing to run tests against non-isolated database URI (host=${host}, db=${dbName})`
-    );
-  }
-};
+const TEST_MONGO_URI = resolveSuiteMongoUri("p0");
 
 const signToken = (user) =>
   jwt.sign(
@@ -77,31 +69,21 @@ describe("LearnMax P0 Security & Authorization Regression Suite", () => {
   let app;
 
   before(async () => {
-    assertSafeTestMongoUri(TEST_MONGO_URI);
     process.env.NODE_ENV = "test";
     process.env.JWT_SECRET = TEST_JWT_SECRET;
     process.env.FRONTEND_URL = "https://learnmax.example.com";
     process.env.ENABLE_DEBUG_ROUTES = "false";
 
-    await mongoose.connect(TEST_MONGO_URI, {
-      serverSelectionTimeoutMS: 5000,
-      family: 4,
-    });
+    await connectSuiteDb(TEST_MONGO_URI);
     app = createApp();
   });
 
   beforeEach(async () => {
-    const collections = await mongoose.connection.db.collections();
-    for (const collection of collections) {
-      await collection.deleteMany({});
-    }
+    await clearSuiteCollections();
   });
 
   after(async () => {
-    if (mongoose.connection.readyState === 1) {
-      await mongoose.connection.dropDatabase();
-      await mongoose.disconnect();
-    }
+    await dropAndDisconnectSuiteDb();
   });
 
   it("public registration ignores client role and cannot create admin/teacher", async () => {

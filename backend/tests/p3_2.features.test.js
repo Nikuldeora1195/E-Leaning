@@ -30,10 +30,15 @@ const {
 const { setEmailTransportForTests } = require("../services/email.service");
 const { assertSafeDemoConfig, runDemoSeed } = require("../scripts/seedDemo");
 
+const {
+  resolveSuiteMongoUri,
+  connectSuiteDb,
+  clearSuiteCollections,
+  dropAndDisconnectSuiteDb,
+} = require("./helpers/testDb");
+
 const TEST_JWT_SECRET = "test_only_p3_2_jwt_secret_at_least_32_characters_long";
-const TEST_MONGO_URI =
-  process.env.TEST_MONGO_URI ||
-  `mongodb://127.0.0.1:27017/learnmax_p3_2_test_${process.pid}_${Date.now()}`;
+const TEST_MONGO_URI = resolveSuiteMongoUri("p3_2");
 
 // Minimal valid 1x1 PNG buffer (magic bytes + IHDR/IDAT/IEND)
 const VALID_PNG = Buffer.from(
@@ -42,20 +47,6 @@ const VALID_PNG = Buffer.from(
 );
 const VALID_PDF = Buffer.from("%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n", "utf8");
 const VALID_TXT = Buffer.from("Hello LearnMax assignment submission text.\n", "utf8");
-
-const assertSafeTestMongoUri = (uri) => {
-  const parsed = new URL(uri);
-  const host = parsed.hostname;
-  const dbName = parsed.pathname.replace(/^\//, "");
-  if (
-    (host !== "127.0.0.1" && host !== "localhost") ||
-    !/test/i.test(dbName)
-  ) {
-    throw new Error(
-      `Refusing to run tests against non-isolated database (host=${host}, db=${dbName})`
-    );
-  }
-};
 
 const signToken = (user) =>
   jwt.sign(
@@ -93,7 +84,6 @@ describe("LearnMax P3.2 Features, Storage, Assignments & Recovery Suite", () => 
   const createdLocalAssets = [];
 
   before(async () => {
-    assertSafeTestMongoUri(TEST_MONGO_URI);
     process.env.NODE_ENV = "test";
     process.env.JWT_SECRET = TEST_JWT_SECRET;
     process.env.FRONTEND_URL = "http://localhost:5173";
@@ -101,10 +91,7 @@ describe("LearnMax P3.2 Features, Storage, Assignments & Recovery Suite", () => 
     process.env.STORAGE_PROVIDER = "local";
     process.env.ENABLE_DEBUG_ROUTES = "false";
 
-    await mongoose.connect(TEST_MONGO_URI, {
-      serverSelectionTimeoutMS: 5000,
-      family: 4,
-    });
+    await connectSuiteDb(TEST_MONGO_URI);
     app = createApp();
   });
 
@@ -117,10 +104,7 @@ describe("LearnMax P3.2 Features, Storage, Assignments & Recovery Suite", () => 
     setCloudinaryClientForTests(null);
     process.env.STORAGE_PROVIDER = "local";
 
-    const collections = await mongoose.connection.db.collections();
-    for (const collection of collections) {
-      await collection.deleteMany({});
-    }
+    await clearSuiteCollections();
   });
 
   after(async () => {
@@ -129,10 +113,7 @@ describe("LearnMax P3.2 Features, Storage, Assignments & Recovery Suite", () => 
     for (const asset of createdLocalAssets) {
       await deleteAsset(asset);
     }
-    if (mongoose.connection.readyState === 1) {
-      await mongoose.connection.dropDatabase();
-      await mongoose.disconnect();
-    }
+    await dropAndDisconnectSuiteDb();
   });
 
   it("storage abstraction cleans temp files, supports Cloudinary mock, and signs protected assets", async () => {

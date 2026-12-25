@@ -38,6 +38,7 @@ jobs:
       FRONTEND_URL: http://localhost:5173
       FRONTEND_APP_URL: http://localhost:5173
       ENABLE_DEBUG_ROUTES: "false"
+      # Base URI only; backend/tests/helpers/testDb.js appends a unique database suffix per suite.
       TEST_MONGO_URI: mongodb://127.0.0.1:27017/learnmax_ci_test
 
     steps:

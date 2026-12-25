@@ -19,29 +19,20 @@ const { validateEnv } = require("../utils/env");
 const { setEmailTransportForTests } = require("../services/email.service");
 const { deleteAsset } = require("../services/storage.service");
 
+const {
+  resolveSuiteMongoUri,
+  connectSuiteDb,
+  clearSuiteCollections,
+  dropAndDisconnectSuiteDb,
+} = require("./helpers/testDb");
+
 const TEST_JWT_SECRET = "test_only_p4_jwt_secret_at_least_32_characters_long_01";
-const TEST_MONGO_URI =
-  process.env.TEST_MONGO_URI ||
-  `mongodb://127.0.0.1:27017/learnmax_p4_test_${process.pid}_${Date.now()}`;
+const TEST_MONGO_URI = resolveSuiteMongoUri("p4");
 
 const VALID_PNG = Buffer.from(
   "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082",
   "hex"
 );
-
-const assertSafeTestMongoUri = (uri) => {
-  const parsed = new URL(uri);
-  const host = parsed.hostname;
-  const dbName = parsed.pathname.replace(/^\//, "");
-  if (
-    (host !== "127.0.0.1" && host !== "localhost") ||
-    !/test/i.test(dbName)
-  ) {
-    throw new Error(
-      `Refusing to run tests against non-isolated database (host=${host}, db=${dbName})`
-    );
-  }
-};
 
 const signToken = (user) =>
   jwt.sign(
@@ -73,17 +64,13 @@ describe("LearnMax P4 Final Hardening & Concurrency Regression Suite", () => {
   const createdAssets = [];
 
   before(async () => {
-    assertSafeTestMongoUri(TEST_MONGO_URI);
     process.env.NODE_ENV = "test";
     process.env.JWT_SECRET = TEST_JWT_SECRET;
     process.env.STORAGE_PROVIDER = "local";
     process.env.FRONTEND_URL = "http://localhost:5173";
     process.env.FRONTEND_APP_URL = "http://localhost:5173";
 
-    await mongoose.connect(TEST_MONGO_URI, {
-      serverSelectionTimeoutMS: 5000,
-      family: 4,
-    });
+    await connectSuiteDb(TEST_MONGO_URI);
     app = createApp();
   });
 
@@ -94,10 +81,7 @@ describe("LearnMax P4 Final Hardening & Concurrency Regression Suite", () => {
       return { delivered: true };
     });
 
-    const collections = await mongoose.connection.db.collections();
-    for (const collection of collections) {
-      await collection.deleteMany({});
-    }
+    await clearSuiteCollections();
   });
 
   after(async () => {
@@ -105,10 +89,7 @@ describe("LearnMax P4 Final Hardening & Concurrency Regression Suite", () => {
     for (const asset of createdAssets) {
       await deleteAsset(asset);
     }
-    if (mongoose.connection.readyState === 1) {
-      await mongoose.connection.dropDatabase();
-      await mongoose.disconnect();
-    }
+    await dropAndDisconnectSuiteDb();
   });
 
   it("blocks cross-teacher lesson asset reuse and refreshes signed media URLs for authorized viewers", async () => {
