@@ -57,6 +57,7 @@ After pushing `.github/workflows/sync-frontend-vercel.yml` to `E-Leaning`:
 - **Included:** `package.json`, `package-lock.json`, `.nvmrc`, `vercel.json`, `vite.config.js`, `eslint.config.js`, `postcss.config.js`, `tailwind.config.js`, `index.html`, `.gitignore`, `.env.example`, `public/`, `src/`.
 - **Excluded (never synced):** `.env`, `.env.*` (except `.env.example`), `backend/`, `node_modules/`, `dist/`, `coverage/`, `playwright-report/`, `test-results/`, `*.log`, `Dockerfile`, `.dockerignore`, `nginx.conf`.
 - **No force-push:** Uses standard `git push origin main`.
+- **Legacy cleanup & tree verification:** Safe deletions of obsolete `backend/`, `uploads/`, or `.env` files already present in the target mirror are allowed and logged, while any addition/modification of forbidden files or any forbidden file remaining in `git ls-files` aborts the push immediately.
 - **Author preservation:** Commits inherit the source commit's author name and email (override optionally via `SYNC_COMMIT_NAME` / `SYNC_COMMIT_EMAIL` repo vars) so Vercel Hobby accepts the deployment author.
 - **Least privilege:** Source repo job uses `permissions: contents: read`; temporary SSH key is deleted in `if: always()`.
 

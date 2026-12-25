@@ -96,11 +96,38 @@ jobs:
 
           git add -A
 
-          # Abort immediately if any forbidden file somehow entered the staging area
-          if git diff --cached --name-only | grep -E '(^|/)\.env($|\.)|^backend/|^node_modules/|^dist/' | grep -v '\.env\.example$'; then
-            echo "::error::Forbidden file detected in sync staging area. Aborting push."
+          FORBIDDEN_PATTERN='(^|/)\.env($|\.)|^backend/|^node_modules/|^dist/|^dist-ssr/|^coverage/|^playwright-report/|^test-results/|(^|/)uploads/'
+
+          # Log safe deletions of legacy forbidden files from the target mirror.
+          REMOVED_LEGACY=$(git diff --cached --no-renames --diff-filter=D --name-only | grep -E "$FORBIDDEN_PATTERN" | grep -v '\.env\.example$' || true)
+          if [ -n "$REMOVED_LEGACY" ]; then
+            echo "Removing obsolete forbidden file(s) from target mirror:"
+            echo "$REMOVED_LEGACY"
+          fi
+
+          # Strictly block any addition, copy, modification, or type change of forbidden files.
+          FORBIDDEN_STAGED=$(git diff --cached --no-renames --diff-filter=d --name-only | grep -E "$FORBIDDEN_PATTERN" | grep -v '\.env\.example$' || true)
+          if [ -n "$FORBIDDEN_STAGED" ]; then
+            echo "::error::Forbidden file addition or modification detected in sync staging area. Aborting push."
+            echo "$FORBIDDEN_STAGED"
             exit 1
           fi
+
+          # Verify the final tracked Git tree contains zero forbidden files (deletions are already excluded).
+          FORBIDDEN_TREE=$(git ls-files | grep -E "$FORBIDDEN_PATTERN" | grep -v '\.env\.example$' || true)
+          if [ -n "$FORBIDDEN_TREE" ]; then
+            echo "::error::Forbidden file still present in final target Git tree. Aborting push."
+            echo "$FORBIDDEN_TREE"
+            exit 1
+          fi
+
+          # Confirm core frontend deployment files are present in the final target tree.
+          for required in package.json package-lock.json vercel.json index.html; do
+            if [ ! -f "$required" ]; then
+              echo "::error::Required frontend file missing in target mirror: $required"
+              exit 1
+            fi
+          done
 
           if git diff --cached --quiet; then
             echo "No frontend changes to sync."
