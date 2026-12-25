@@ -1,0 +1,115 @@
+name: Sync Frontend to Vercel Repo
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "frontend/**"
+      - ".github/workflows/sync-frontend-vercel.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-frontend-vercel
+  # Do not cancel an in-flight push to the target repo so pushes stay strictly ordered.
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Sync frontend/ -> Nikuldeora1195/learnmax-vercel
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    env:
+      TARGET_REPO: git@github.com:Nikuldeora1195/learnmax-vercel.git
+      TARGET_BRANCH: main
+      SYNC_COMMIT_NAME: ${{ vars.SYNC_COMMIT_NAME }}
+      SYNC_COMMIT_EMAIL: ${{ vars.SYNC_COMMIT_EMAIL }}
+
+    steps:
+      - name: Checkout source repository (E-Leaning)
+        uses: actions/checkout@v4
+        with:
+          path: source
+          fetch-depth: 1
+
+      - name: Verify frontend deploy key secret is configured
+        env:
+          DEPLOY_KEY: ${{ secrets.VERCEL_REPO_DEPLOY_KEY }}
+        run: |
+          if [ -z "$DEPLOY_KEY" ]; then
+            echo "::error::Missing repository secret VERCEL_REPO_DEPLOY_KEY. See docs/VERCEL_REPO_SYNC_GUIDE.md for setup instructions."
+            exit 1
+          fi
+
+      - name: Configure SSH deploy key (read/write scoped to learnmax-vercel only)
+        env:
+          DEPLOY_KEY: ${{ secrets.VERCEL_REPO_DEPLOY_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/id_vercel_sync
+          chmod 600 ~/.ssh/id_vercel_sync
+          ssh-keyscan -H github.com >> ~/.ssh/known_hosts 2>/dev/null
+          cat > ~/.ssh/config <<'EOF'
+          Host github.com
+            IdentityFile ~/.ssh/id_vercel_sync
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+          EOF
+          chmod 600 ~/.ssh/config
+
+      - name: Clone target repository
+        run: |
+          git clone --branch "$TARGET_BRANCH" "$TARGET_REPO" target
+
+      - name: Sync frontend files safely (never .env, backend, node_modules, or Docker files)
+        run: |
+          rsync -a --delete \
+            --include='.env.example' \
+            --exclude='.git' \
+            --exclude='.git/**' \
+            --exclude='.env' \
+            --exclude='.env.*' \
+            --exclude='node_modules' \
+            --exclude='dist' \
+            --exclude='dist-ssr' \
+            --exclude='coverage' \
+            --exclude='playwright-report' \
+            --exclude='test-results' \
+            --exclude='*.log' \
+            --exclude='Dockerfile' \
+            --exclude='.dockerignore' \
+            --exclude='nginx.conf' \
+            source/frontend/ target/
+
+      - name: Safety check and commit/push changes (no force-push)
+        run: |
+          SOURCE_SHA=$(git -C source rev-parse --short HEAD)
+          AUTHOR_NAME="${SYNC_COMMIT_NAME:-$(git -C source log -1 --format='%an')}"
+          AUTHOR_EMAIL="${SYNC_COMMIT_EMAIL:-$(git -C source log -1 --format='%ae')}"
+
+          cd target
+          git config user.name "$AUTHOR_NAME"
+          git config user.email "$AUTHOR_EMAIL"
+
+          git add -A
+
+          # Abort immediately if any forbidden file somehow entered the staging area
+          if git diff --cached --name-only | grep -E '(^|/)\.env($|\.)|^backend/|^node_modules/|^dist/' | grep -v '\.env\.example$'; then
+            echo "::error::Forbidden file detected in sync staging area. Aborting push."
+            exit 1
+          fi
+
+          if git diff --cached --quiet; then
+            echo "No frontend changes to sync."
+            exit 0
+          fi
+
+          git commit -m "sync(frontend): update from E-Leaning@${SOURCE_SHA}"
+          git push origin "$TARGET_BRANCH"
+
+      - name: Remove temporary SSH key
+        if: always()
+        run: rm -f ~/.ssh/id_vercel_sync ~/.ssh/config
